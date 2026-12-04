@@ -1,24 +1,27 @@
 import javax.swing.*;
 import java.awt.*;
-import java.util.ArrayList;
 
 /**
  * GamePanel class
  * A class that extends JPanel
- * Constructor sets background color, initializes the sprite array, and starts an animation timer
+ * Constructor sets background color, creates the board and player, and starts an animation timer
  *
- * @author Purdue CS
+ * @author Purdue CS, Edward Jin
  * @version April 10, 2026
  */
 
 class GamePanel extends JPanel {
-    // A list that contains the sprites to be animated
-    private final ArrayList<Sprite> sprites;
+    // The board grid and the player; GamePanel only reads and draws them
+    private final Board board;
+    private final Player player;
 
     public GamePanel(Color color) {
-        sprites = new ArrayList<>();
         setFocusable(true);
         setBackground(color);
+
+        // Initialize the board and player
+        board = new Board();
+        player = new Player();
 
         // Sets a basic time that calls repaint on a set interval
         new Timer(64, e -> {
@@ -26,25 +29,74 @@ class GamePanel extends JPanel {
         }).start();
     }
 
-    // Method to add sprites to the game panel
-    public void addSprite(Sprite s) {
-        this.sprites.add(s);
-    }
-
-    // Method that loops through all sprites and draws them every time repaint is called by the timer
+    // Method that draws the board and player every time repaint is called by the timer
     protected void paintComponent(Graphics g) {
         // This super call is required!
         super.paintComponent(g);
-        // Draw a 7x7 grid across the panel
+        Graphics2D g2d = (Graphics2D) g;
         int cellW = getWidth() / 7;
         int cellH = getHeight() / 7;
-        for (int i = 0; i <= 7; i++) {
-            g.drawLine(i * cellW, 0, i * cellW, 7 * cellH); // vertical lines
-            g.drawLine(0, i * cellH, 7 * cellW, i * cellH); // horizontal lines
+
+        // Draw each tile; the tile border acts as the grid line
+        for (int row = 0; row < 7; row++) {
+            for (int col = 0; col < 7; col++) {
+                drawTile(g2d, board.getTile(row, col), col * cellW, row * cellH, cellW, cellH);
+            }
         }
-        // Loop through sprites and call draw on each
-        for (Sprite s : sprites) {
-            s.draw((Graphics2D) g, s.getX(), s.getY(), getWidth(), getHeight());
+
+        // Draw the player on top of the board
+        player.draw(g2d, player.getCol() * cellW, player.getRow() * cellH, cellW, cellH);
+    }
+
+    /*
+     * Draws a single tile with a simple placeholder design for its type.
+     * The rectangle outline serves as the grid line for that cell.
+     */
+    private void drawTile(Graphics2D g, Board.TileType type, int x, int y, int w, int h) {
+        // Fill background per tile type, then draw the border (grid line)
+        switch (type) {
+            case FLOOR:
+                g.setColor(Color.decode("#2f7a30"));
+                break;
+            case TABLE:
+                g.setColor(Color.decode("#8b5a2b"));
+                break;
+            case SPIKE:
+                g.setColor(Color.decode("#6e1423"));
+                break;
+            case COIN:
+                g.setColor(Color.decode("#d4af37"));
+                break;
+            default:
+                g.setColor(Color.decode("#2f7a30"));
+        }
+        g.fillRect(x, y, w, h);
+        g.setColor(Color.BLACK);
+        g.drawRect(x, y, w, h);
+
+        // Simple placeholder marks to distinguish non-floor tiles
+        int inset = Math.min(w, h) / 4;
+        switch (type) {
+            case SPIKE:
+                // Triangle spike
+                int[] xs = {x + w / 2, x + inset, x + w - inset};
+                int[] ys = {y + inset, y + h - inset, y + h - inset};
+                g.setColor(Color.WHITE);
+                g.fillPolygon(xs, ys, 3);
+                break;
+            case COIN:
+                // Circle coin
+                g.setColor(Color.decode("#b8860b"));
+                g.fillOval(x + inset, y + inset, w - 2 * inset, h - 2 * inset);
+                break;
+            case TABLE:
+                // Inner rounded rectangle to suggest a table surface
+                g.setColor(Color.decode("#5c3a17"));
+                g.fillRect(x + inset, y + inset, w - 2 * inset, h - 2 * inset);
+                break;
+            default:
+                // FLOOR: leave plain
+                break;
         }
     }
 

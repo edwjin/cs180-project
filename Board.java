@@ -1,0 +1,66 @@
+/**
+ * Board class
+ * Holds the 7x7 grid of tiles as an array, where each cell stores its state
+ * (FLOOR, TABLE, SPIKE, or COIN). The board only owns state; GamePanel is
+ * responsible for reading and drawing it.
+ *
+ * @author Edward Jin
+ * @version December 2026
+ */
+
+class Board {
+
+    // The four possible states a square can hold
+    public enum TileType {
+        FLOOR, TABLE, SPIKE, COIN
+    }
+
+    // The 7x7 grid, indexed as grid[row][col]
+    private final TileType[][] grid;
+
+    public Board() {
+        grid = new TileType[7][7];
+
+        // Hardcoded layout: mostly floor with a few other tiles.
+        // '.' = floor, 'T' = table, 'S' = spike, 'C' = coin
+        char[][] layout = {
+                {'.', '.', 'C', '.', '.', 'S', '.'},
+                {'.', 'T', '.', '.', '.', '.', '.'},
+                {'.', '.', '.', 'S', '.', '.', '.'},
+                {'.', '.', '.', '.', '.', 'C', '.'},
+                {'.', 'S', '.', 'T', '.', '.', '.'},
+                {'.', '.', '.', '.', '.', '.', 'T'},
+                {'.', '.', 'C', '.', '.', '.', '.'}
+        };
+
+        for (int row = 0; row < 7; row++) {
+            for (int col = 0; col < 7; col++) {
+                grid[row][col] = toTile(layout[row][col]);
+            }
+        }
+    }
+
+    // Maps a layout character to its TileType
+    private TileType toTile(char c) {
+        switch (c) {
+            case 'T':
+                return TileType.TABLE;
+            case 'S':
+                return TileType.SPIKE;
+            case 'C':
+                return TileType.COIN;
+            default:
+                return TileType.FLOOR;
+        }
+    }
+
+    // Read-only access used by GamePanel when drawing
+    public TileType getTile(int row, int col) {
+        return grid[row][col];
+    }
+
+    // Allows GamePanel to change the state of a tile (e.g., when the player collects a coin)
+    public void setTile(int row, int col, TileType type) {
+        grid[row][col] = type;
+    }
+}
