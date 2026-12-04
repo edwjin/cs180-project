@@ -35,6 +35,13 @@ class GamePanel extends JPanel {
     protected void paintComponent(Graphics g) {
         // This super call is required!
         super.paintComponent(g);
+        // Draw a 7x7 grid across the panel
+        int cellW = getWidth() / 7;
+        int cellH = getHeight() / 7;
+        for (int i = 0; i <= 7; i++) {
+            g.drawLine(i * cellW, 0, i * cellW, 7 * cellH); // vertical lines
+            g.drawLine(0, i * cellH, 7 * cellW, i * cellH); // horizontal lines
+        }
         // Loop through sprites and call draw on each
         for (Sprite s : sprites) {
             s.draw((Graphics2D) g, s.getX(), s.getY(), getWidth(), getHeight());
