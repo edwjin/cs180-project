@@ -1,0 +1,12 @@
+# Compiled Java
+*.class
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets and local config
+.env
+*.key
+notes-private.md
