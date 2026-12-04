@@ -11,14 +11,21 @@ import java.awt.*;
 
 class Player {
 
-    // 0-indexed board position
-    private final int row;
-    private final int col;
+    // Number of action points the player has at the start of each turn
+    public static final int MAX_ACTION_POINTS = 3;
+
+    // 0-indexed board position (changes as the player moves)
+    private int row;
+    private int col;
+
+    // Remaining action points this turn
+    private int actionPoints;
 
     // The player starts on the 4th column and 6th row (1-indexed) -> (row 5, col 3)
     public Player() {
         this.row = 5;
         this.col = 3;
+        this.actionPoints = MAX_ACTION_POINTS;
     }
 
     public int getRow() {
@@ -27,6 +34,34 @@ class Player {
 
     public int getCol() {
         return col;
+    }
+
+    public int getActionPoints() {
+        return actionPoints;
+    }
+
+    // Starts a new turn by refilling the player's action points
+    public void endTurn() {
+        this.actionPoints = MAX_ACTION_POINTS;
+    }
+
+    /*
+     * Attempts to move the player by (dRow, dCol). The move succeeds only if the
+     * player still has action points and the destination is on the board and not
+     * a table (spikes and coins are walkable). A successful move costs one action
+     * point. Bounds and walkability checks are delegated to Board.
+     */
+    public void move(Board board, int dRow, int dCol) {
+        if (actionPoints <= 0) {
+            return;
+        }
+        int newRow = row + dRow;
+        int newCol = col + dCol;
+        if (board.isWalkable(newRow, newCol)) {
+            this.row = newRow;
+            this.col = newCol;
+            this.actionPoints--;
+        }
     }
 
     // Draws the player as a plain circle centered within the given cell rectangle

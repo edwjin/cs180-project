@@ -10,6 +10,9 @@
 
 class Board {
 
+    // Number of rows and columns in the square board
+    public static final int SIZE = 7;
+
     // The four possible states a square can hold
     public enum TileType {
         FLOOR, TABLE, SPIKE, COIN
@@ -19,7 +22,7 @@ class Board {
     private final TileType[][] grid;
 
     public Board() {
-        grid = new TileType[7][7];
+        grid = new TileType[SIZE][SIZE];
 
         // Hardcoded layout: mostly floor with a few other tiles.
         // '.' = floor, 'T' = table, 'S' = spike, 'C' = coin
@@ -33,8 +36,8 @@ class Board {
                 {'.', '.', 'C', '.', '.', '.', '.'}
         };
 
-        for (int row = 0; row < 7; row++) {
-            for (int col = 0; col < 7; col++) {
+        for (int row = 0; row < SIZE; row++) {
+            for (int col = 0; col < SIZE; col++) {
                 grid[row][col] = toTile(layout[row][col]);
             }
         }
@@ -62,5 +65,16 @@ class Board {
     // Allows GamePanel to change the state of a tile (e.g., when the player collects a coin)
     public void setTile(int row, int col, TileType type) {
         grid[row][col] = type;
+    }
+
+    /*
+     * Bounds/walkability helper: returns true only when (row, col) lies inside
+     * the grid and is not a table. Spikes and coins are considered walkable.
+     */
+    public boolean isWalkable(int row, int col) {
+        if (row < 0 || row >= SIZE || col < 0 || col >= SIZE) {
+            return false;
+        }
+        return grid[row][col] != TileType.TABLE;
     }
 }

@@ -1,5 +1,7 @@
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 
 /**
  * GamePanel class
@@ -7,7 +9,7 @@ import java.awt.*;
  * Constructor sets background color, creates the board and player, and starts an animation timer
  *
  * @author Purdue CS, Edward Jin
- * @version April 10, 2026
+ * @version December 2026
  */
 
 class GamePanel extends JPanel {
@@ -23,6 +25,31 @@ class GamePanel extends JPanel {
         board = new Board();
         player = new Player();
 
+        // Arrow keys move the player (only changes state; the timer repaint covers visuals)
+        addKeyListener(new KeyAdapter() {
+            public void keyPressed(KeyEvent e) {
+                switch (e.getKeyCode()) {
+                    case KeyEvent.VK_UP:
+                        player.move(board, -1, 0);
+                        break;
+                    case KeyEvent.VK_DOWN:
+                        player.move(board, 1, 0);
+                        break;
+                    case KeyEvent.VK_LEFT:
+                        player.move(board, 0, -1);
+                        break;
+                    case KeyEvent.VK_RIGHT:
+                        player.move(board, 0, 1);
+                        break;
+                    case KeyEvent.VK_ENTER:
+                        player.endTurn();
+                        break;
+                    default:
+                        break;
+                }
+            }
+        });
+
         // Sets a basic time that calls repaint on a set interval
         new Timer(64, e -> {
             repaint();
@@ -34,18 +61,22 @@ class GamePanel extends JPanel {
         // This super call is required!
         super.paintComponent(g);
         Graphics2D g2d = (Graphics2D) g;
-        int cellW = getWidth() / 7;
-        int cellH = getHeight() / 7;
+        int cellW = getWidth() / Board.SIZE;
+        int cellH = getHeight() / Board.SIZE;
 
         // Draw each tile; the tile border acts as the grid line
-        for (int row = 0; row < 7; row++) {
-            for (int col = 0; col < 7; col++) {
+        for (int row = 0; row < Board.SIZE; row++) {
+            for (int col = 0; col < Board.SIZE; col++) {
                 drawTile(g2d, board.getTile(row, col), col * cellW, row * cellH, cellW, cellH);
             }
         }
 
         // Draw the player on top of the board
         player.draw(g2d, player.getCol() * cellW, player.getRow() * cellH, cellW, cellH);
+
+        // Minimal action point counter in the top-left corner
+        g2d.setColor(Color.BLACK);
+        g2d.drawString("AP: " + player.getActionPoints(), 6, 16);
     }
 
     /*
