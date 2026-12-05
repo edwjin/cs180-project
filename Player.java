@@ -147,6 +147,34 @@ class Player {
     }
 
     /*
+     * Increases the player's health by the given amount, capped at MAX_HEALTH.
+     * Used by the Hearts card effect.
+     */
+    public void heal(int amount) {
+        this.health += amount;
+        if (this.health > MAX_HEALTH) {
+            this.health = MAX_HEALTH;
+        }
+    }
+
+    /*
+     * Removes exactly one action point. Used by CardEffects when a card is played.
+     */
+    public void spendActionPoint() {
+        if (this.actionPoints > 0) {
+            this.actionPoints--;
+        }
+    }
+
+    /*
+     * Removes the first occurrence of the given card from the hand, if present.
+     * Used by CardEffects when a card is played.
+     */
+    public void removeCardFromHand(Card card) {
+        this.hand.remove(card);
+    }
+
+    /*
      * Attempts to move the player by (dRow, dCol). The move succeeds only if the
      * player still has action points and the destination is on the board and not
      * a table (spikes and coins are walkable). A successful move costs one action

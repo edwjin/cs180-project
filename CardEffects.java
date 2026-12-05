@@ -1,0 +1,143 @@
+/**
+ * CardEffects class
+ * Backend logic for playing a card from the player's hand. Each suit maps to
+ * one effect: Spades are melee (orthogonally adjacent enemy, full card value in
+ * damage), Clubs are ranged (same row/column enemy, distance-falloff damage),
+ * Hearts heal the player (below max health, capped at MAX_HEALTH), and Diamonds
+ * shove an adjacent enemy one tile away (reusing Enemy.move so walls, tables and
+ * edges block the knockback, with tier-based damage and a bonus spike hit).
+ * Playing any card costs one action point and sends the card to the face-up
+ * discard pile; playing a non-playable card or playing with zero action points
+ * throws IllegalStateException. isPlayable reports whether a card's effect can
+ * happen right now (suit situation only; it ignores action points so the future
+ * enemy AI can query it). Window-free: no UI here.
+ *
+ * @author Edward Jin
+ * @version December 2026
+ */
+
+class CardEffects {
+
+    // Tile distance is Manhattan distance; ranged uses it directly.
+    private static int tileDistance(Player player, Enemy enemy) {
+        return Math.abs(enemy.getRow() - player.getRow())
+                + Math.abs(enemy.getCol() - player.getCol());
+    }
+
+    // Orthogonally adjacent means exactly one tile away in a cardinal direction.
+    private static boolean isOrthogonallyAdjacent(Player player, Enemy enemy) {
+        return tileDistance(player, enemy) == 1;
+    }
+
+    // Same row or same column (but not the very same tile, i.e. distance > 0).
+    private static boolean sharesRowOrColumn(Player player, Enemy enemy) {
+        boolean sameRow = enemy.getRow() == player.getRow();
+        boolean sameCol = enemy.getCol() == player.getCol();
+        return (sameRow || sameCol) && tileDistance(player, enemy) > 0;
+    }
+
+    // Melee (Spades) damage: exactly the card's value.
+    private static int meleeDamage(Card card) {
+        return card.getRank();
+    }
+
+    // Ranged (Clubs) damage: max(1, value - (4 - min(distance, 4))).
+    private static int rangedDamage(Card card, int distance) {
+        return Math.max(1, card.getRank() - (4 - Math.min(distance, 4)));
+    }
+
+    // Shove (Diamonds) damage tier: 2-6 -> 1, 7-10 -> 2, J/Q/K -> 3, Ace -> 1.
+    private static int shoveDamage(Card card) {
+        int rank = card.getRank();
+        if (rank == 1) {
+            return 1;
+        } else if (rank >= 2 && rank <= 6) {
+            return 1;
+        } else if (rank >= 7 && rank <= 10) {
+            return 2;
+        } else { // 11, 12, 13
+            return 3;
+        }
+    }
+
+    /*
+     * Returns true when the card's effect can happen right now, given the
+     * player, the target enemy, and the board. This checks only the suit's
+     * positional/health situation, not action points or hand membership.
+     */
+    public static boolean isPlayable(Card card, Player player, Enemy enemy, Board board) {
+        switch (card.getSuit()) {
+            case SPADES:
+                return isOrthogonallyAdjacent(player, enemy);
+            case CLUBS:
+                return sharesRowOrColumn(player, enemy);
+            case HEARTS:
+                return player.getHealth() < Player.MAX_HEALTH;
+            case DIAMONDS:
+                return isOrthogonallyAdjacent(player, enemy);
+            default:
+                return false;
+        }
+    }
+
+    /*
+     * Plays the given card: validates it is currently playable and that the
+     * player has action points (throwing IllegalStateException otherwise), spends
+     * one action point, moves the card from hand to the face-up discard pile, and
+     * applies the suit's effect. Returns nothing; the effect mutates the player,
+     * enemy, board, and deck.
+     */
+    public static void play(Card card, Player player, Enemy enemy, Board board, Deck deck) {
+        if (player.getActionPoints() <= 0) {
+            throw new IllegalStateException("Cannot play a card with 0 action points");
+        }
+        if (!isPlayable(card, player, enemy, board)) {
+            throw new IllegalStateException(
+                    "Card is not playable in the current situation: " + card);
+        }
+
+        // Spend the cost and relocate the card from hand to discard.
+        player.spendActionPoint();
+        player.removeCardFromHand(card);
+        deck.discard(card);
+
+        switch (card.getSuit()) {
+            case SPADES:
+                enemy.takeDamage(meleeDamage(card));
+                break;
+            case CLUBS:
+                enemy.takeDamage(rangedDamage(card, tileDistance(player, enemy)));
+                break;
+            case HEARTS:
+                player.heal(card.getRank());
+                break;
+            case DIAMONDS:
+                applyShove(card, player, enemy, board);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /*
+     * Pushes the enemy one tile directly away from the player, reusing Enemy.move
+     * so walls, tables and board edges block the knockback. The enemy always takes
+     * the tier damage; if it actually moved onto a spike tile it also takes the
+     * spike damage.
+     */
+    private static void applyShove(Card card, Player player, Enemy enemy, Board board) {
+        int dRow = Integer.signum(enemy.getRow() - player.getRow());
+        int dCol = Integer.signum(enemy.getCol() - player.getCol());
+
+        int oldRow = enemy.getRow();
+        int oldCol = enemy.getCol();
+        enemy.move(board, dRow, dCol);
+        boolean moved = enemy.getRow() != oldRow || enemy.getCol() != oldCol;
+
+        int damage = shoveDamage(card);
+        if (moved && board.getTile(enemy.getRow(), enemy.getCol()) == Board.TileType.SPIKE) {
+            damage += Player.SPIKE_DAMAGE;
+        }
+        enemy.takeDamage(damage);
+    }
+}
