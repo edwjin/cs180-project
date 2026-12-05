@@ -2,6 +2,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Predicate;
 
 /**
  * Deck class
@@ -85,5 +86,23 @@ class Deck {
     // A defensive copy of the face-up discard pile, in discard order.
     public List<Card> getDiscardPile() {
         return new ArrayList<>(discardPile);
+    }
+
+    /*
+     * If any card in the draw pile matches the predicate, replaces the FIRST
+     * match (the lowest index) with swapIn and returns the matched card;
+     * otherwise leaves the pile untouched and returns null. This only relocates a
+     * single card (position bias): the deck's contents and total card count never
+     * change. Package-private seam used by the opening-hand club guarantee.
+     */
+    Card swapFirstMatch(Card swapIn, Predicate<Card> match) {
+        for (int i = 0; i < drawPile.size(); i++) {
+            if (match.test(drawPile.get(i))) {
+                Card matched = drawPile.get(i);
+                drawPile.set(i, swapIn);
+                return matched;
+            }
+        }
+        return null;
     }
 }

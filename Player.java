@@ -92,12 +92,38 @@ class Player {
     }
 
     /*
-     * Deals the initial hand of MAX_HAND_SIZE cards from the top of the deck.
-     * Called once at the start of the game (GamePanel construction).
+     * Deals the initial hand of MAX_HAND_SIZE cards from the top of the deck,
+     * then guarantees the opening hand contains at least one Club. Called once at
+     * the start of the game (GamePanel construction). If the dealt hand has no
+     * Club, the first Club in the draw pile is swapped into slot 0 and the card
+     * that was there goes back into the draw pile in the Club's place. This biases
+     * position only: the deck's contents and total count are unchanged.
      */
     public void dealInitialHand(Deck deck) {
         for (int i = 0; i < MAX_HAND_SIZE; i++) {
             hand.add(deck.draw());
+        }
+        ensureOpeningClub(deck);
+    }
+
+    /*
+     * Ensures the just-dealt opening hand holds at least one Club, using the
+     * position-biased swap described on dealInitialHand. Does nothing when the
+     * hand already has a Club, is empty, or no Club remains in the draw pile.
+     */
+    private void ensureOpeningClub(Deck deck) {
+        for (Card c : hand) {
+            if (c.getSuit() == Card.Suit.CLUBS) {
+                return;
+            }
+        }
+        if (hand.isEmpty()) {
+            return;
+        }
+        Card displaced = hand.get(0);
+        Card club = deck.swapFirstMatch(displaced, c -> c.getSuit() == Card.Suit.CLUBS);
+        if (club != null) {
+            hand.set(0, club);
         }
     }
 
