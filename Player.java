@@ -17,6 +17,9 @@ class Player {
     // Number of health points the player starts with
     public static final int MAX_HEALTH = 20;
 
+    // Damage dealt when stepping onto a spike tile
+    public static final int SPIKE_DAMAGE = 3;
+
     // 0-indexed board position (changes as the player moves)
     private int row;
     private int col;
@@ -92,12 +95,22 @@ class Player {
             this.col = newCol;
             this.actionPoints--;
 
-            // Pickup check at the end of a successful move: collecting a coin
-            // turns its tile into floor and increments the coin counter.
-            if (board.getTile(newRow, newCol) == Board.TileType.COIN) {
-                board.setTile(newRow, newCol, Board.TileType.FLOOR);
-                this.coins++;
-            }
+            applyEnteredTileEffects(board, newRow, newCol);
+        }
+    }
+
+    /*
+     * Applies the effects of entering the tile at (row, col). Coin tiles are
+     * collected (removed from the board, coin counter incremented). Spike tiles
+     * deal SPIKE_DAMAGE to the player but remain spikes.
+     */
+    private void applyEnteredTileEffects(Board board, int row, int col) {
+        Board.TileType tile = board.getTile(row, col);
+        if (tile == Board.TileType.COIN) {
+            board.setTile(row, col, Board.TileType.FLOOR);
+            this.coins++;
+        } else if (tile == Board.TileType.SPIKE) {
+            takeDamage(SPIKE_DAMAGE);
         }
     }
 
