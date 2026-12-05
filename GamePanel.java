@@ -591,9 +591,9 @@ class GamePanel extends JPanel {
         int cy = y + 58;
         int lineH = 26;
         int suitGlyph = 13;
-        // Reserve a band at the bottom for the controls legend so the discard
-        // tokens never overlap it.
-        final int legendReserve = 100;
+        // Reserve a band at the bottom for the stacked legends (suit roles +
+        // controls) so the discard tokens never overlap them.
+        final int legendReserve = 185;
         for (Card card : discards) {
             String rank = rankLabel(card.getRank());
             int tokenW = fm.stringWidth(rank) + suitGlyph + 4;
@@ -616,14 +616,63 @@ class GamePanel extends JPanel {
         }
 
         // Controls legend anchored to the bottom of the sidebar (static, read-only).
-        drawControlsLegend(g, x, y + h, w, pad);
+        // It reports the y of its top divider so the suit legend can stack above it.
+        int controlsDivider = drawControlsLegend(g, x, y + h, w, pad);
+
+        // Suit legend stacked directly above the controls legend (same reference block).
+        drawSuitLegend(g, x, controlsDivider, w, pad);
+    }
+
+    /*
+     * Draws a small, static legend of the four suit roles at the bottom of the
+     * sidebar, just above the controls legend. Each line is a vector suit glyph
+     * (reusing drawSuit at discard-token size) followed by a short role + flavor
+     * phrase. It intentionally omits exact numbers (falloff, tier boundaries): the
+     * key names the role, playing teaches the math. Read-only, recomputed each paint.
+     */
+    private void drawSuitLegend(Graphics2D g, int x, int ceiling, int w, int pad) {
+        Card.Suit[] suits = {Card.Suit.SPADES, Card.Suit.CLUBS, Card.Suit.HEARTS, Card.Suit.DIAMONDS};
+        String[] roles = {
+            "melee: full value",
+            "ranged: farther = stronger",
+            "heal: +value HP",
+            "shove: push + tier"
+        };
+
+        // A hair smaller than the controls legend so reference reads as one group.
+        Font font = g.getFont().deriveFont(Font.PLAIN, 10f);
+        g.setFont(font);
+        FontMetrics fm = g.getFontMetrics();
+        int lineH = fm.getHeight();
+        int blockH = suits.length * lineH;
+        int top = ceiling - 6 - blockH; // sits just above the controls divider
+
+        // Divider line above this block (separates it from the discard tokens)
+        g.setColor(new Color(0xff, 0xe9, 0xb3, 90));
+        g.drawLine(x + pad, top - 10, x + w - pad, top - 10);
+
+        int glyph = 13; // same size as the discard-token suit glyphs
+        int textX = x + pad + glyph + 5;
+        int ty = top + fm.getAscent();
+        for (int i = 0; i < suits.length; i++) {
+            Card.Suit s = suits[i];
+            // Glyph reuses drawSuit at discard-token size, tinted by suit color.
+            g.setColor(isRed(s) ? CARD_RED : CARD_WHITE);
+            drawSuit(g, s, x + pad, ty - glyph + 2, glyph, glyph);
+            // Role text in the sidebar's legend color.
+            g.setColor(Color.decode("#ffe9b3"));
+            g.drawString(roles[i], textX, ty);
+            ty += lineH;
+        }
     }
 
     /*
      * Draws a small, static legend of the keyboard controls at the bottom of the
      * sidebar. This is text only: no interaction, no state, recomputed each paint.
      */
-    private void drawControlsLegend(Graphics2D g, int x, int bottom, int w, int pad) {
+    // Returns the y of the divider line above the legend, so the suit legend can
+    // stack itself directly above this block.
+    private int drawControlsLegend(Graphics2D g, int x, int bottom, int w, int pad) {
         String[] keys = {"Arrows", "1-4", "Space", "X", "Enter"};
         String[] actions = {"Move", "Select", "Play", "Cycle (1 AP)", "End Turn"};
 
@@ -647,6 +696,7 @@ class GamePanel extends JPanel {
         // Divider line above the legend block
         g.setColor(new Color(0xff, 0xe9, 0xb3, 90));
         g.drawLine(x + pad, top - 10, x + w - pad, top - 10);
+        final int divider = top - 10;
 
         g.setColor(Color.decode("#ffe9b3"));
         int ty = top + fm.getAscent();
@@ -655,6 +705,7 @@ class GamePanel extends JPanel {
             g.drawString(actions[i], actionCol, ty);
             ty += lineH;
         }
+        return divider;
     }
 
     // Hearts and diamonds render red; clubs and spades render black.
