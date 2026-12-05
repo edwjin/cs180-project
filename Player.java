@@ -1,4 +1,6 @@
 import java.awt.*;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Player class
@@ -13,6 +15,9 @@ class Player {
 
     // Number of action points the player has at the start of each turn
     public static final int MAX_ACTION_POINTS = 3;
+
+    // Maximum number of cards the player can hold in hand at once
+    public static final int MAX_HAND_SIZE = 4;
 
     // Number of health points the player starts with
     public static final int MAX_HEALTH = 20;
@@ -33,6 +38,9 @@ class Player {
     // Number of coins collected so far
     private int coins;
 
+    // The player's hand of cards, never larger than MAX_HAND_SIZE.
+    private final List<Card> hand;
+
     // The player starts on the 4th column and 6th row (1-indexed) -> (row 5, col 3)
     public Player() {
         this.row = 5;
@@ -40,6 +48,17 @@ class Player {
         this.actionPoints = MAX_ACTION_POINTS;
         this.health = MAX_HEALTH;
         this.coins = 0;
+        this.hand = new ArrayList<>();
+    }
+
+    /*
+     * Package-private constructor that seeds the hand with a copy of the given
+     * cards. The public API only ever produces even-sized or full hands, so this
+     * seam lets tests exercise the odd-size draw cap (a hand of 3 draws 1).
+     */
+    Player(List<Card> startingHand) {
+        this();
+        this.hand.addAll(startingHand);
     }
 
     public int getRow() {
@@ -62,9 +81,58 @@ class Player {
         return coins;
     }
 
+    // A defensive copy of the player's hand, in hand order (mirrors Deck.getDiscardPile).
+    public List<Card> getHand() {
+        return new ArrayList<>(hand);
+    }
+
     // Starts a new turn by refilling the player's action points
     public void endTurn() {
         this.actionPoints = MAX_ACTION_POINTS;
+    }
+
+    /*
+     * Deals the initial hand of MAX_HAND_SIZE cards from the top of the deck.
+     * Called once at the start of the game (GamePanel construction).
+     */
+    public void dealInitialHand(Deck deck) {
+        for (int i = 0; i < MAX_HAND_SIZE; i++) {
+            hand.add(deck.draw());
+        }
+    }
+
+    /*
+     * Draws up to two cards from the deck at the start of a turn, without ever
+     * exceeding MAX_HAND_SIZE: a full hand draws nothing, a hand of one below the
+     * max draws one, and any smaller hand draws two.
+     */
+    public void startTurn(Deck deck) {
+        int toDraw = MAX_HAND_SIZE - hand.size();
+        if (toDraw > 2) {
+            toDraw = 2;
+        }
+        for (int i = 0; i < toDraw; i++) {
+            hand.add(deck.draw());
+        }
+    }
+
+    /*
+     * Cycles the card at the given hand index: costs one action point, discards
+     * that card face-up to the deck, and draws one replacement from the top. The
+     * replacement takes the cycled card's index, keeping the hand size stable.
+     * Does nothing on an out-of-range index or with zero action points.
+     */
+    public void cycle(Deck deck, int index) {
+        if (actionPoints <= 0) {
+            return;
+        }
+        if (index < 0 || index >= hand.size()) {
+            return;
+        }
+        Card cycled = hand.remove(index);
+        deck.discard(cycled);
+        hand.add(index, deck.draw());
+        this.actionPoints--;
     }
 
     /*

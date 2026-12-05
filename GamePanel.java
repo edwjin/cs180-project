@@ -2,6 +2,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.util.Random;
 
 /**
  * GamePanel class
@@ -17,13 +18,18 @@ class GamePanel extends JPanel {
     private final Board board;
     private final Player player;
 
+    // The shared card deck; the key handler needs access to it.
+    private final Deck deck;
+
     public GamePanel(Color color) {
         setFocusable(true);
         setBackground(color);
 
-        // Initialize the board and player
+        // Initialize the board, player, and the shared deck, then deal the hand.
         board = new Board();
         player = new Player();
+        deck = new Deck(new Random());
+        player.dealInitialHand(deck);
 
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
@@ -43,6 +49,19 @@ class GamePanel extends JPanel {
                         break;
                     case KeyEvent.VK_ENTER:
                         player.endTurn();
+                        player.startTurn(deck);
+                        break;
+                    case KeyEvent.VK_1:
+                        player.cycle(deck, 0);
+                        break;
+                    case KeyEvent.VK_2:
+                        player.cycle(deck, 1);
+                        break;
+                    case KeyEvent.VK_3:
+                        player.cycle(deck, 2);
+                        break;
+                    case KeyEvent.VK_4:
+                        player.cycle(deck, 3);
                         break;
                     default:
                         break;
