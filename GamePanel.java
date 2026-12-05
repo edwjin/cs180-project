@@ -2,6 +2,11 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.awt.geom.Area;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -20,6 +25,26 @@ class GamePanel extends JPanel {
 
     // The shared card deck; the key handler needs access to it.
     private final Deck deck;
+
+    // Layout constants for the surrounding table furniture
+    private static final int STRIP_H = 200;     // height of each wooden strip
+    private static final int SIDEBAR_W = 170;   // width of the discard sidebar
+
+    // Wood palette
+    private static final Color WOOD_BASE = Color.decode("#8b5a2b");
+    private static final Color WOOD_LIGHT = Color.decode("#a4713d");
+    private static final Color WOOD_DARK = Color.decode("#6b3f1f");
+    private static final Color WOOD_SEAM = Color.decode("#4a2a12");
+
+    // Felt + border palette
+    private static final Color FELT_BORDER = Color.decode("#1c4f1d"); // darker green than the felt
+
+    // Card colors
+    private static final Color CARD_WHITE = Color.WHITE;
+    private static final Color CARD_RED = Color.decode("#c8102e");
+    private static final Color CARD_BLACK = Color.BLACK;
+    private static final Color CARD_BACK = Color.decode("#8b1a1a");
+    private static final Color CARD_BACK_ACCENT = Color.decode("#d9b44a");
 
     public GamePanel(Color color) {
         setFocusable(true);
@@ -75,37 +100,107 @@ class GamePanel extends JPanel {
         }).start();
     }
 
-    // Method that draws the board and player every time repaint is called by the timer
+    // Method that draws the board, furniture, and cards every time repaint is called
     protected void paintComponent(Graphics g) {
         // This super call is required!
         super.paintComponent(g);
         Graphics2D g2d = (Graphics2D) g;
-        int cellW = getWidth() / Board.SIZE;
-        int cellH = getHeight() / Board.SIZE;
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        int w = getWidth();
+        int h = getHeight();
+
+        // --- Wooden strips: top and bottom ---
+        drawWoodenStrip(g2d, 0, 0, w, STRIP_H);
+        drawWoodenStrip(g2d, 0, h - STRIP_H, w, STRIP_H);
+
+        // --- Board area between the strips, right of the sidebar ---
+        int boardX = SIDEBAR_W;
+        int boardY = STRIP_H;
+        int boardW = w - SIDEBAR_W;
+        int boardH = h - 2 * STRIP_H;
+
+        int cell = Math.min(boardW, boardH) / Board.SIZE;
+        int gridW = cell * Board.SIZE;
+        int gridH = cell * Board.SIZE;
+        int gx = boardX + (boardW - gridW) / 2;
+        int gy = boardY + (boardH - gridH) / 2;
 
         // Draw each tile; the tile border acts as the grid line
         for (int row = 0; row < Board.SIZE; row++) {
             for (int col = 0; col < Board.SIZE; col++) {
-                drawTile(g2d, board.getTile(row, col), col * cellW, row * cellH, cellW, cellH);
+                drawTile(g2d, board.getTile(row, col), gx + col * cell, gy + row * cell, cell, cell);
             }
         }
 
         // Draw the player on top of the board
-        player.draw(g2d, player.getCol() * cellW, player.getRow() * cellH, cellW, cellH);
+        player.draw(g2d, gx + player.getCol() * cell, gy + player.getRow() * cell, cell, cell);
 
-        // Minimal counters in the top-left corner (AP, HP, coins)
-        g2d.setColor(Color.BLACK);
-        g2d.drawString("AP: " + player.getActionPoints(), 6, 16);
-        g2d.drawString("HP: " + player.getHealth(), 6, 32);
-        g2d.drawString("Coins: " + player.getCoins(), 6, 48);
+        // --- Left sidebar: discard pile count + compact list ---
+        drawDiscardSidebar(g2d, 0, STRIP_H, SIDEBAR_W, h - 2 * STRIP_H);
+
+        // --- Stats on the top strip ---
+        drawStats(g2d, w, h);
+
+        // --- Bottom strip: hand cards centered, draw pile on the right ---
+        drawHand(g2d, w, h);
+        drawDrawPile(g2d, w, h);
+    }
+
+    /*
+     * Draws a horizontal wooden plank band: alternating plank shading with
+     * a soft light-to-dark gradient and dark seams between planks.
+     */
+    private void drawWoodenStrip(Graphics2D g, int x, int y, int w, int h) {
+        int plankH = h / 5;
+        for (int i = 0; i * plankH < h; i++) {
+            int py = y + i * plankH;
+            int ph = Math.min(plankH, y + h - py);
+            // Alternate two base tones for the planks
+            Color top = (i % 2 == 0) ? WOOD_LIGHT : WOOD_BASE;
+            Color bottom = (i % 2 == 0) ? WOOD_BASE : WOOD_DARK;
+            g.setPaint(new GradientPaint(x, py, top, x, py + ph, bottom));
+            g.fillRect(x, py, w, ph);
+            // Dark seam line at the top of each plank
+            g.setColor(WOOD_SEAM);
+            g.fillRect(x, py, w, 2);
+        }
+        // Subtle grain: a few thin, darker horizontal streaks
+        g.setColor(new Color(0x4a, 0x2a, 0x12, 60));
+        Random grain = new Random(42); // fixed seed keeps the grain stable across repaints
+        for (int i = 0; i < 10; i++) {
+            int gy = y + grain.nextInt(Math.max(1, h - 4)) + 2;
+            int glen = 40 + grain.nextInt(Math.max(1, w / 3));
+            int gxx = grain.nextInt(Math.max(1, w - glen));
+            g.fillRect(x + gxx, gy, glen, 1);
+        }
+    }
+
+    /*
+     * Draws the AP / HP / Coins counters centered on the top wooden strip
+     * in light text so they read against the dark wood.
+     */
+    private void drawStats(Graphics2D g, int w, int h) {
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 16f));
+        FontMetrics fm = g.getFontMetrics();
+        String text = "AP: " + player.getActionPoints()
+                + "    HP: " + player.getHealth()
+                + "    Coins: " + player.getCoins();
+        int tx = (w - fm.stringWidth(text)) / 2;
+        int ty = 34;
+        // Soft dark backing plate for legibility
+        g.setColor(new Color(0, 0, 0, 90));
+        g.fillRoundRect(tx - 14, ty - 20, fm.stringWidth(text) + 28, 30, 12, 12);
+        g.setColor(Color.decode("#ffe9b3"));
+        g.drawString(text, tx, ty);
     }
 
     /*
      * Draws a single tile with a simple placeholder design for its type.
-     * The rectangle outline serves as the grid line for that cell.
+     * Each tile gets a 4px filled border in a darker green than the felt.
      */
     private void drawTile(Graphics2D g, Board.TileType type, int x, int y, int w, int h) {
-        // Fill background per tile type, then draw the border (grid line)
+        // Fill background per tile type
         switch (type) {
             case FLOOR:
                 g.setColor(Color.decode("#2f7a30"));
@@ -123,8 +218,6 @@ class GamePanel extends JPanel {
                 g.setColor(Color.decode("#2f7a30"));
         }
         g.fillRect(x, y, w, h);
-        g.setColor(Color.BLACK);
-        g.drawRect(x, y, w, h);
 
         // Simple placeholder marks to distinguish non-floor tiles
         int inset = Math.min(w, h) / 4;
@@ -150,8 +243,291 @@ class GamePanel extends JPanel {
                 // FLOOR: leave plain
                 break;
         }
+
+        // 4px filled border around the tile, darker green than the felt
+        g.setColor(FELT_BORDER);
+        int b = 4;
+        g.fillRect(x, y, w, b);            // top
+        g.fillRect(x, y + h - b, w, b);    // bottom
+        g.fillRect(x, y, b, h);            // left
+        g.fillRect(x + w - b, y, b, h);    // right
     }
 
+    /*
+     * Draws the four hand cards centered on the bottom wooden strip.
+     * Each card is a white rounded rectangle with a rank label and suit glyph;
+     * hearts/diamonds render red, clubs/spades render black.
+     */
+    private void drawHand(Graphics2D g, int w, int h) {
+        List<Card> hand = player.getHand();
+        if (hand.isEmpty()) {
+            return;
+        }
+        int cardW = 108;
+        int cardH = 156;
+        int gap = 16;
+        int total = hand.size() * cardW + (hand.size() - 1) * gap;
+        int startX = (w - total) / 2;
+        int topY = h - STRIP_H + (STRIP_H - cardH) / 2;
+
+        for (int i = 0; i < hand.size(); i++) {
+            drawCardFace(g, hand.get(i), startX + i * (cardW + gap), topY, cardW, cardH);
+        }
+    }
+
+    // Draws one face-up playing card at the given rectangle.
+    private void drawCardFace(Graphics2D g, Card card, int x, int y, int w, int h) {
+        // Soft drop shadow
+        g.setColor(new Color(0, 0, 0, 70));
+        g.fillRoundRect(x + 4, y + 5, w, h, 16, 16);
+        // White card body with thin edge
+        g.setColor(CARD_WHITE);
+        g.fillRoundRect(x, y, w, h, 16, 16);
+        g.setColor(new Color(150, 150, 150));
+        g.drawRoundRect(x, y, w, h, 16, 16);
+
+        Color color = isRed(card.getSuit()) ? CARD_RED : CARD_BLACK;
+        g.setColor(color);
+
+        int pad = 10;
+        // Corner index: rank above a small suit glyph
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 22f));
+        FontMetrics fm = g.getFontMetrics();
+        String rank = rankLabel(card.getRank());
+        g.drawString(rank, x + pad, y + pad + fm.getAscent());
+        double glyphY = y + pad + fm.getHeight() + 2;
+        drawSuit(g, card.getSuit(), x + pad, glyphY, 18, 18);
+
+        // Large centered suit
+        double big = Math.min(w, h) * 0.42;
+        drawSuit(g, card.getSuit(), x + (w - big) / 2.0, y + (h - big) / 2.0, big, big);
+
+        // Mirrored index in the bottom-right corner
+        Graphics2D gRot = (Graphics2D) g.create();
+        gRot.rotate(Math.PI, x + w / 2.0, y + h / 2.0);
+        gRot.setColor(color);
+        gRot.setFont(g.getFont().deriveFont(Font.BOLD, 22f));
+        gRot.drawString(rank, x + pad, y + pad + fm.getAscent());
+        gRot.dispose();
+    }
+
+    /*
+     * Draws the draw pile on the right side of the bottom strip as a stack of
+     * face-down card backs with the remaining count shown on top.
+     */
+    private void drawDrawPile(Graphics2D g, int w, int h) {
+        int cardW = 108;
+        int cardH = 156;
+        int px = w - cardW - 34;
+        int py = h - STRIP_H + (STRIP_H - cardH) / 2 + 8;
+
+        // Stack: a few offset backs beneath the top card to imply depth
+        for (int i = 3; i >= 1; i--) {
+            drawCardBack(g, px - i * 4, py + i * 4, cardW, cardH);
+        }
+        drawCardBack(g, px, py, cardW, cardH);
+
+        // Count label centered on the top card back
+        g.setColor(Color.WHITE);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 20f));
+        FontMetrics fm = g.getFontMetrics();
+        String count = String.valueOf(deck.getDrawPileCount());
+        g.drawString(count, px + (cardW - fm.stringWidth(count)) / 2, py + cardH / 2 + fm.getAscent() / 2);
+
+        // Small caption under the pile
+        g.setColor(Color.decode("#ffe9b3"));
+        g.setFont(g.getFont().deriveFont(Font.PLAIN, 12f));
+        fm = g.getFontMetrics();
+        String caption = "DRAW";
+        g.drawString(caption, px + (cardW - fm.stringWidth(caption)) / 2, py + cardH + 16);
+    }
+
+    // Draws a single face-down card back: dark red body, gold frame, crosshatch.
+    private void drawCardBack(Graphics2D g, int x, int y, int w, int h) {
+        g.setColor(new Color(0, 0, 0, 70));
+        g.fillRoundRect(x + 4, y + 5, w, h, 16, 16);
+        g.setColor(CARD_BACK);
+        g.fillRoundRect(x, y, w, h, 16, 16);
+        g.setColor(CARD_BACK_ACCENT);
+        g.setStroke(new BasicStroke(2f));
+        g.drawRoundRect(x + 6, y + 6, w - 12, h - 12, 10, 10);
+
+        // Diamond crosshatch clipped to the inner frame
+        Shape old = g.getClip();
+        g.setClip(new java.awt.geom.RoundRectangle2D.Double(x + 7, y + 7, w - 14, h - 14, 10, 10));
+        g.setColor(new Color(0xd9, 0xb4, 0x4a, 90));
+        int step = 10;
+        for (int d = -h; d < w; d += step) {
+            g.drawLine(x + 7 + d, y + 7, x + 7 + d + h, y + 7 + h);
+            g.drawLine(x + 7 + d + h, y + 7, x + 7 + d, y + 7 + h);
+        }
+        g.setClip(old);
+        g.setStroke(new BasicStroke(1f));
+    }
+
+    /*
+     * Draws the left sidebar: a dark wood panel listing the discard pile count
+     * and every discarded card as a compact rank+suit token in discard order.
+     */
+    private void drawDiscardSidebar(Graphics2D g, int x, int y, int w, int h) {
+        // Panel background
+        g.setColor(WOOD_DARK);
+        g.fillRect(x, y, w, h);
+        g.setColor(WOOD_SEAM);
+        g.fillRect(x + w - 3, y, 3, h);
+
+        // Title + count
+        g.setColor(Color.decode("#ffe9b3"));
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 15f));
+        g.drawString("DISCARD (" + deck.getDiscardPileCount() + ")", x + 12, y + 26);
+        g.setColor(new Color(0xff, 0xe9, 0xb3, 90));
+        g.drawLine(x + 12, y + 34, x + w - 12, y + 34);
+
+        // Compact token list, wrapped to the sidebar width
+        List<Card> discards = deck.getDiscardPile();
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 14f));
+        FontMetrics fm = g.getFontMetrics();
+        int pad = 12;
+        int cx = x + pad;
+        int cy = y + 58;
+        int lineH = 26;
+        int suitGlyph = 13;
+        for (Card card : discards) {
+            String rank = rankLabel(card.getRank());
+            int tokenW = fm.stringWidth(rank) + suitGlyph + 4;
+            if (cx + tokenW > x + w - pad) {
+                cx = x + pad;
+                cy += lineH;
+                if (cy > y + h - pad) {
+                    break; // sidebar full
+                }
+            }
+            g.setColor(isRed(card.getSuit()) ? CARD_RED : CARD_WHITE);
+            g.drawString(rank, cx, cy);
+            drawSuit(g, card.getSuit(), cx + fm.stringWidth(rank) + 4, cy - suitGlyph + 2, suitGlyph, suitGlyph);
+            cx += tokenW + 8;
+        }
+        if (discards.isEmpty()) {
+            g.setColor(new Color(255, 233, 179, 140));
+            g.setFont(g.getFont().deriveFont(Font.ITALIC, 13f));
+            g.drawString("(empty)", x + pad, y + 58);
+        }
+    }
+
+    // Hearts and diamonds render red; clubs and spades render black.
+    private boolean isRed(Card.Suit suit) {
+        return suit == Card.Suit.HEARTS || suit == Card.Suit.DIAMONDS;
+    }
+
+    // Maps rank 1-13 to its label: A, 2..10, J, Q, K.
+    private String rankLabel(int rank) {
+        switch (rank) {
+            case 1: return "A";
+            case 11: return "J";
+            case 12: return "Q";
+            case 13: return "K";
+            default: return String.valueOf(rank);
+        }
+    }
+
+    /*
+     * Draws a suit glyph inside the given bounding box. The shapes are drawn
+     * as vector paths rather than font glyphs so they render identically
+     * everywhere the game runs.
+     */
+    private void drawSuit(Graphics2D g, Card.Suit suit, double x, double y, double w, double h) {
+        switch (suit) {
+            case HEARTS:
+                drawHeart(g, x, y, w, h);
+                break;
+            case DIAMONDS:
+                drawDiamond(g, x, y, w, h);
+                break;
+            case CLUBS:
+                drawClub(g, x, y, w, h);
+                break;
+            case SPADES:
+                drawSpade(g, x, y, w, h);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // Heart: two rounded lobes meeting at a top notch, tapering to a bottom point.
+    private void drawHeart(Graphics2D g, double x, double y, double w, double h) {
+        Path2D p = new Path2D.Double();
+        double cx = x + w / 2.0;
+        p.moveTo(cx, y + h * 0.88);                                        // bottom point
+        p.curveTo(x + w * 0.55, y + h * 0.65,                              // left rise toward notch
+                x - w * 0.06, y + h * 0.42,
+                x + w * 0.10, y + h * 0.20);                               // left lobe outer
+        p.curveTo(x + w * 0.28, y + h * 0.02,                              // left lobe top
+                x + w * 0.48, y + h * 0.10,
+                cx, y + h * 0.30);                                         // center notch
+        p.curveTo(x + w * 0.52, y + h * 0.10,                              // right lobe top
+                x + w * 0.72, y + h * 0.02,
+                x + w * 0.90, y + h * 0.20);                               // right lobe outer
+        p.curveTo(x + w * 1.06, y + h * 0.42,                              // right fall
+                x + w * 0.45, y + h * 0.65,
+                cx, y + h * 0.88);                                         // back to bottom point
+        p.closePath();
+        g.fill(p);
+    }
+
+    // Diamond: a slim vertical rhombus.
+    private void drawDiamond(Graphics2D g, double x, double y, double w, double h) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(x + w / 2.0, y);
+        p.lineTo(x + w, y + h / 2.0);
+        p.lineTo(x + w / 2.0, y + h);
+        p.lineTo(x, y + h / 2.0);
+        p.closePath();
+        g.fill(p);
+    }
+
+    // Club: three overlapping lobes above a short stem.
+    private void drawClub(Graphics2D g, double x, double y, double w, double h) {
+        double r = w * 0.26;
+        double cx = x + w / 2.0;
+        Area a = new Area();
+        a.add(new Area(new Ellipse2D.Double(cx - r, y + h * 0.02, 2 * r, 2 * r)));              // top lobe
+        a.add(new Area(new Ellipse2D.Double(x, y + h * 0.42 - r, 2 * r, 2 * r)));               // left lobe
+        a.add(new Area(new Ellipse2D.Double(x + w - 2 * r, y + h * 0.42 - r, 2 * r, 2 * r)));   // right lobe
+        Path2D stem = new Path2D.Double();
+        stem.moveTo(cx, y + h * 0.42);
+        stem.lineTo(cx - w * 0.18, y + h * 0.98);
+        stem.lineTo(cx + w * 0.18, y + h * 0.98);
+        stem.closePath();
+        a.add(new Area(stem));
+        g.fill(a);
+    }
+
+    // Spade: inverted heart body above a short stem.
+    private void drawSpade(Graphics2D g, double x, double y, double w, double h) {
+        double cx = x + w / 2.0;
+        Path2D p = new Path2D.Double();
+        p.moveTo(cx, y + h * 0.08);                                            // top point
+        p.curveTo(x + w * 0.02, y + h * 0.48,                                  // left edge down
+                x - w * 0.06, y + h * 0.70,
+                x + w * 0.34, y + h * 0.66);                                   // left lobe bottom
+        p.curveTo(x + w * 0.42, y + h * 0.64,
+                cx - w * 0.02, y + h * 0.72,
+                cx, y + h * 0.62);                                             // center dip
+        p.curveTo(cx + w * 0.02, y + h * 0.72,
+                x + w * 0.58, y + h * 0.64,
+                x + w * 0.66, y + h * 0.66);                                   // right lobe bottom
+        p.curveTo(x + w * 1.06, y + h * 0.70,
+                x + w * 0.98, y + h * 0.48,
+                cx, y + h * 0.08);                                             // right edge up
+        p.closePath();
+        g.fill(p);
+        // Stem
+        Path2D stem = new Path2D.Double();
+        stem.moveTo(cx, y + h * 0.55);
+        stem.lineTo(cx - w * 0.20, y + h * 0.98);
+        stem.lineTo(cx + w * 0.20, y + h * 0.98);
+        stem.closePath();
+        g.fill(stem);
+    }
 }
-
-

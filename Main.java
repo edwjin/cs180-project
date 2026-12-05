@@ -33,7 +33,7 @@ public class Main {
 
             // Set up the frame parameters and make visible
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            frame.setSize(800, 600);
+            frame.setSize(800, 1000);
             frame.setLocationRelativeTo(null);
             frame.add(panel);
             frame.setVisible(true);
