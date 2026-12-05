@@ -593,17 +593,24 @@ class GamePanel extends JPanel {
      * sidebar. This is text only: no interaction, no state, recomputed each paint.
      */
     private void drawControlsLegend(Graphics2D g, int x, int bottom, int w, int pad) {
-        String[] lines = {
-                "Arrows  Move",
-                "1-4  Select",
-                "Space  Play",
-                "X  Cycle (1 AP)",
-                "Enter  End Turn"
-        };
-        g.setFont(g.getFont().deriveFont(Font.PLAIN, 12f));
+        String[] keys = {"Arrows", "1-4", "Space", "X", "Enter"};
+        String[] actions = {"Move", "Select", "Play", "Cycle (1 AP)", "End Turn"};
+
+        // One font for both columns so the two metrics agree; the description
+        // column lines up after the widest key plus a gap.
+        Font font = g.getFont().deriveFont(Font.PLAIN, 12f);
+        g.setFont(font);
         FontMetrics fm = g.getFontMetrics();
         int lineH = fm.getHeight();
-        int blockH = lines.length * lineH;
+
+        int keyCol = x + pad;
+        int widestKey = 0;
+        for (String key : keys) {
+            widestKey = Math.max(widestKey, fm.stringWidth(key));
+        }
+        int actionCol = keyCol + widestKey + 14;
+
+        int blockH = keys.length * lineH;
         int top = bottom - pad - blockH; // block's baseline top, just above the bottom pad
 
         // Divider line above the legend block
@@ -612,8 +619,9 @@ class GamePanel extends JPanel {
 
         g.setColor(Color.decode("#ffe9b3"));
         int ty = top + fm.getAscent();
-        for (String line : lines) {
-            g.drawString(line, x + pad, ty);
+        for (int i = 0; i < keys.length; i++) {
+            g.drawString(keys[i], keyCol, ty);
+            g.drawString(actions[i], actionCol, ty);
             ty += lineH;
         }
     }
