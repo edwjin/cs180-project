@@ -74,9 +74,11 @@ class GamePanel extends JPanel {
         // Draw the player on top of the board
         player.draw(g2d, player.getCol() * cellW, player.getRow() * cellH, cellW, cellH);
 
-        // Minimal action point counter in the top-left corner
+        // Minimal counters in the top-left corner (AP, HP, coins)
         g2d.setColor(Color.BLACK);
         g2d.drawString("AP: " + player.getActionPoints(), 6, 16);
+        g2d.drawString("HP: " + player.getHealth(), 6, 32);
+        g2d.drawString("Coins: " + player.getCoins(), 6, 48);
     }
 
     /*

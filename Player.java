@@ -14,6 +14,9 @@ class Player {
     // Number of action points the player has at the start of each turn
     public static final int MAX_ACTION_POINTS = 3;
 
+    // Number of health points the player starts with
+    public static final int MAX_HEALTH = 20;
+
     // 0-indexed board position (changes as the player moves)
     private int row;
     private int col;
@@ -21,11 +24,19 @@ class Player {
     // Remaining action points this turn
     private int actionPoints;
 
+    // Current health, clamped to [0, MAX_HEALTH]
+    private int health;
+
+    // Number of coins collected so far
+    private int coins;
+
     // The player starts on the 4th column and 6th row (1-indexed) -> (row 5, col 3)
     public Player() {
         this.row = 5;
         this.col = 3;
         this.actionPoints = MAX_ACTION_POINTS;
+        this.health = MAX_HEALTH;
+        this.coins = 0;
     }
 
     public int getRow() {
@@ -40,9 +51,28 @@ class Player {
         return actionPoints;
     }
 
+    public int getHealth() {
+        return health;
+    }
+
+    public int getCoins() {
+        return coins;
+    }
+
     // Starts a new turn by refilling the player's action points
     public void endTurn() {
         this.actionPoints = MAX_ACTION_POINTS;
+    }
+
+    /*
+     * Reduces the player's health by the given amount. Health never drops below
+     * 0. Nothing currently calls this yet (spike damage comes in a later step).
+     */
+    public void takeDamage(int amount) {
+        this.health -= amount;
+        if (this.health < 0) {
+            this.health = 0;
+        }
     }
 
     /*
@@ -61,6 +91,13 @@ class Player {
             this.row = newRow;
             this.col = newCol;
             this.actionPoints--;
+
+            // Pickup check at the end of a successful move: collecting a coin
+            // turns its tile into floor and increments the coin counter.
+            if (board.getTile(newRow, newCol) == Board.TileType.COIN) {
+                board.setTile(newRow, newCol, Board.TileType.FLOOR);
+                this.coins++;
+            }
         }
     }
 
