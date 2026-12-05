@@ -1,3 +1,6 @@
+/*
+ * FROZEN TEST FILE — do not edit. Locked in by a previous commit.
+ */
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;

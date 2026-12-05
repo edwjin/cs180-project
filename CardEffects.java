@@ -16,6 +16,8 @@
  * @version December 2026
  */
 
+import java.util.List;
+
 class CardEffects {
 
     // Tile distance is Manhattan distance; ranged uses it directly.
@@ -117,6 +119,21 @@ class CardEffects {
             default:
                 break;
         }
+    }
+
+    /*
+     * Plays the hand card at the given index: validates the index first (throwing
+     * IllegalStateException when out of range), then plays that card via play().
+     * Because the index is checked before any state is touched, and play() is
+     * itself transactional, a failed play (bad index, zero action points, or an
+     * unplayable card) spends no AP and discards nothing.
+     */
+    public static void playFromHand(Player player, Enemy enemy, Board board, Deck deck, int index) {
+        List<Card> hand = player.getHand();
+        if (index < 0 || index >= hand.size()) {
+            throw new IllegalStateException("Hand index out of range: " + index);
+        }
+        play(hand.get(index), player, enemy, board, deck);
     }
 
     /*

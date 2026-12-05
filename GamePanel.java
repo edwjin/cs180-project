@@ -27,6 +27,9 @@ class GamePanel extends JPanel {
     // The shared card deck; the key handler needs access to it.
     private final Deck deck;
 
+    // Index of the currently selected hand card, or -1 when nothing is selected.
+    private int selectedIndex = -1;
+
     // Layout constants for the surrounding table furniture
     private static final int STRIP_H = 200;     // height of each wooden strip
     private static final int SIDEBAR_W = 170;   // width of the discard sidebar
@@ -46,6 +49,11 @@ class GamePanel extends JPanel {
     private static final Color CARD_BLACK = Color.BLACK;
     private static final Color CARD_BACK = Color.decode("#8b1a1a");
     private static final Color CARD_BACK_ACCENT = Color.decode("#d9b44a");
+
+    // Selection + dimming palette for hand cards
+    private static final Color CARD_SELECT_BORDER = Color.decode("#7ec8ff"); // light blue
+    private static final int SELECT_RAISE = 12; // pixels a selected card is lifted by
+    private static final Color CARD_DIM = Color.decode("#888888"); // gray for unplayable cards
 
     public GamePanel(Color color) {
         setFocusable(true);
@@ -81,16 +89,22 @@ class GamePanel extends JPanel {
                         player.startTurn(deck);
                         break;
                     case KeyEvent.VK_1:
-                        player.cycle(deck, 0);
+                        handleSelect(0);
                         break;
                     case KeyEvent.VK_2:
-                        player.cycle(deck, 1);
+                        handleSelect(1);
                         break;
                     case KeyEvent.VK_3:
-                        player.cycle(deck, 2);
+                        handleSelect(2);
                         break;
                     case KeyEvent.VK_4:
-                        player.cycle(deck, 3);
+                        handleSelect(3);
+                        break;
+                    case KeyEvent.VK_SPACE:
+                        handlePlay();
+                        break;
+                    case KeyEvent.VK_X:
+                        handleCycle();
                         break;
                     default:
                         break;
@@ -102,6 +116,56 @@ class GamePanel extends JPanel {
         new Timer(64, e -> {
             repaint();
         }).start();
+    }
+
+    /*
+     * Selects the hand card at the given index. Pressing the number of the
+     * already-selected card deselects it; pressing a different (in-range) number
+     * switches the selection. Numbers beyond the current hand size do nothing.
+     */
+    private void handleSelect(int index) {
+        if (index < 0 || index >= player.getHand().size()) {
+            return;
+        }
+        selectedIndex = (selectedIndex == index) ? -1 : index;
+    }
+
+    /*
+     * Plays the currently selected card from the hand. This is a no-op when
+     * nothing is selected, when the selection is out of range, when the player
+     * has zero action points, or when the card is not currently playable. On a
+     * successful play the selection clears; no exception can reach the player
+     * because every failure case is screened before the call.
+     */
+    private void handlePlay() {
+        List<Card> hand = player.getHand();
+        if (selectedIndex < 0 || selectedIndex >= hand.size()) {
+            return;
+        }
+        if (player.getActionPoints() <= 0) {
+            return;
+        }
+        Card selected = hand.get(selectedIndex);
+        if (!CardEffects.isPlayable(selected, player, enemy, board)) {
+            return;
+        }
+        CardEffects.playFromHand(player, enemy, board, deck, selectedIndex);
+        selectedIndex = -1;
+    }
+
+    /*
+     * Cycles the currently selected hand card for one action point. This is a
+     * no-op when nothing is selected or when the selection is out of range. At
+     * zero action points Player.cycle does nothing, so the selected slot stays
+     * highlighted with the same card. On a successful cycle the replacement
+     * arrives in the same index, so the selection is left untouched.
+     */
+    private void handleCycle() {
+        List<Card> hand = player.getHand();
+        if (selectedIndex < 0 || selectedIndex >= hand.size()) {
+            return;
+        }
+        player.cycle(deck, selectedIndex);
     }
 
     // Method that draws the board, furniture, and cards every time repaint is called
@@ -356,23 +420,32 @@ class GamePanel extends JPanel {
         int startX = (w - total) / 2;
         int topY = h - STRIP_H + (STRIP_H - cardH) / 2;
 
+        boolean apAvailable = player.getActionPoints() > 0;
         for (int i = 0; i < hand.size(); i++) {
-            drawCardFace(g, hand.get(i), startX + i * (cardW + gap), topY, cardW, cardH);
+            Card card = hand.get(i);
+            // A card is playable only when its effect can happen AND AP remain.
+            boolean playable = apAvailable && CardEffects.isPlayable(card, player, enemy, board);
+            boolean selected = (i == selectedIndex);
+            int cardY = topY - (selected ? SELECT_RAISE : 0);
+            drawCardFace(g, card, startX + i * (cardW + gap), cardY, cardW, cardH, selected, !playable);
         }
     }
 
-    // Draws one face-up playing card at the given rectangle.
-    private void drawCardFace(Graphics2D g, Card card, int x, int y, int w, int h) {
+    // Draws one face-up playing card at the given rectangle. When dimmed, the
+    // card renders in gray to signal it is not currently playable. When selected,
+    // it is drawn with a raised light-blue border.
+    private void drawCardFace(Graphics2D g, Card card, int x, int y, int w, int h,
+                             boolean selected, boolean dimmed) {
         // Soft drop shadow
         g.setColor(new Color(0, 0, 0, 70));
         g.fillRoundRect(x + 4, y + 5, w, h, 16, 16);
-        // White card body with thin edge
-        g.setColor(CARD_WHITE);
+        // Card body: white normally, gray when dimmed
+        g.setColor(dimmed ? CARD_DIM : CARD_WHITE);
         g.fillRoundRect(x, y, w, h, 16, 16);
-        g.setColor(new Color(150, 150, 150));
+        g.setColor(dimmed ? new Color(90, 90, 90) : new Color(150, 150, 150));
         g.drawRoundRect(x, y, w, h, 16, 16);
 
-        Color color = isRed(card.getSuit()) ? CARD_RED : CARD_BLACK;
+        Color color = dimmed ? Color.decode("#444444") : (isRed(card.getSuit()) ? CARD_RED : CARD_BLACK);
         g.setColor(color);
 
         int pad = 10;
@@ -395,6 +468,14 @@ class GamePanel extends JPanel {
         gRot.setFont(g.getFont().deriveFont(Font.BOLD, 22f));
         gRot.drawString(rank, x + pad, y + pad + fm.getAscent());
         gRot.dispose();
+
+        // Selected card: a thick light-blue border on top of the body
+        if (selected) {
+            g.setColor(CARD_SELECT_BORDER);
+            g.setStroke(new BasicStroke(4f));
+            g.drawRoundRect(x - 2, y - 2, w + 4, h + 4, 18, 18);
+            g.setStroke(new BasicStroke(1f));
+        }
     }
 
     /*
@@ -479,14 +560,17 @@ class GamePanel extends JPanel {
         int cy = y + 58;
         int lineH = 26;
         int suitGlyph = 13;
+        // Reserve a band at the bottom for the controls legend so the discard
+        // tokens never overlap it.
+        final int legendReserve = 100;
         for (Card card : discards) {
             String rank = rankLabel(card.getRank());
             int tokenW = fm.stringWidth(rank) + suitGlyph + 4;
             if (cx + tokenW > x + w - pad) {
                 cx = x + pad;
                 cy += lineH;
-                if (cy > y + h - pad) {
-                    break; // sidebar full
+                if (cy > y + h - legendReserve) {
+                    break; // sidebar full (legend below)
                 }
             }
             g.setColor(isRed(card.getSuit()) ? CARD_RED : CARD_WHITE);
@@ -498,6 +582,39 @@ class GamePanel extends JPanel {
             g.setColor(new Color(255, 233, 179, 140));
             g.setFont(g.getFont().deriveFont(Font.ITALIC, 13f));
             g.drawString("(empty)", x + pad, y + 58);
+        }
+
+        // Controls legend anchored to the bottom of the sidebar (static, read-only).
+        drawControlsLegend(g, x, y + h, w, pad);
+    }
+
+    /*
+     * Draws a small, static legend of the keyboard controls at the bottom of the
+     * sidebar. This is text only: no interaction, no state, recomputed each paint.
+     */
+    private void drawControlsLegend(Graphics2D g, int x, int bottom, int w, int pad) {
+        String[] lines = {
+                "Arrows  Move",
+                "1-4  Select",
+                "Space  Play",
+                "X  Cycle (1 AP)",
+                "Enter  End Turn"
+        };
+        g.setFont(g.getFont().deriveFont(Font.PLAIN, 12f));
+        FontMetrics fm = g.getFontMetrics();
+        int lineH = fm.getHeight();
+        int blockH = lines.length * lineH;
+        int top = bottom - pad - blockH; // block's baseline top, just above the bottom pad
+
+        // Divider line above the legend block
+        g.setColor(new Color(0xff, 0xe9, 0xb3, 90));
+        g.drawLine(x + pad, top - 10, x + w - pad, top - 10);
+
+        g.setColor(Color.decode("#ffe9b3"));
+        int ty = top + fm.getAscent();
+        for (String line : lines) {
+            g.drawString(line, x + pad, ty);
+            ty += lineH;
         }
     }
 
