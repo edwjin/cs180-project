@@ -61,6 +61,18 @@ class Player {
         this.hand.addAll(startingHand);
     }
 
+    /*
+     * Package-private constructor that places an empty-handed player at the given
+     * board position with full stats. This is a read-only positioning seam for
+     * tests (e.g. CardEffects zone geometry at the board center and corners); it
+     * does not move through the board or trigger any tile effects.
+     */
+    Player(int row, int col) {
+        this();
+        this.row = row;
+        this.col = col;
+    }
+
     public int getRow() {
         return row;
     }

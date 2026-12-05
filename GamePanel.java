@@ -55,6 +55,10 @@ class GamePanel extends JPanel {
     private static final int SELECT_RAISE = 12; // pixels a selected card is lifted by
     private static final Color CARD_DIM = Color.decode("#888888"); // gray for unplayable cards
 
+    // Tile-highlight palette for the selected card's zone (translucent fills)
+    private static final Color ZONE_PLAYABLE = new Color(60, 130, 246, 90); // blue
+    private static final Color ZONE_UNPLAYABLE = new Color(220, 60, 60, 90); // red
+
     public GamePanel(Color color) {
         setFocusable(true);
         setBackground(color);
@@ -201,6 +205,9 @@ class GamePanel extends JPanel {
             }
         }
 
+        // Highlight the selected card's zone over the tiles (under the tokens).
+        drawZoneHighlight(g2d, gx, gy, cell);
+
         // Draw the player and enemy on top of the board
         player.draw(g2d, gx + player.getCol() * cell, gy + player.getRow() * cell, cell, cell);
         if (enemy.isAlive()) {
@@ -235,6 +242,30 @@ class GamePanel extends JPanel {
         // --- Bottom strip: hand cards centered, draw pile on the right ---
         drawHand(g2d, w, h);
         drawDrawPile(g2d, w, h);
+    }
+
+    /*
+     * Draws a translucent fill over the tiles the currently selected hand card
+     * can affect. Nothing is drawn when no card is selected or the selection is
+     * out of range. The zone geometry comes from CardEffects.affectedTiles; the
+     * color is blue when the selected card is currently playable and red when it
+     * is not (reusing CardEffects.isPlayable, so an unplayable card still shows
+     * its reach in red). Read-only: no state changes, no animation. Drawn over the
+     * tiles but under the player and enemy so tokens and spikes stay readable.
+     */
+    private void drawZoneHighlight(Graphics2D g, int gx, int gy, int cell) {
+        List<Card> hand = player.getHand();
+        if (selectedIndex < 0 || selectedIndex >= hand.size()) {
+            return;
+        }
+        Card selected = hand.get(selectedIndex);
+        Color fill = CardEffects.isPlayable(selected, player, enemy, board)
+                ? ZONE_PLAYABLE
+                : ZONE_UNPLAYABLE;
+        for (int[] tile : CardEffects.affectedTiles(selected, player, board)) {
+            g.setColor(fill);
+            g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
+        }
     }
 
     /*

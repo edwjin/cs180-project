@@ -16,6 +16,7 @@
  * @version December 2026
  */
 
+import java.util.ArrayList;
 import java.util.List;
 
 class CardEffects {
@@ -80,6 +81,62 @@ class CardEffects {
             default:
                 return false;
         }
+    }
+
+    /*
+     * Returns the tiles a selected card's effect can affect, as {row, col} pairs,
+     * for the highlight overlay. This is pure zone geometry: it ignores enemies,
+     * action points, and health, so the renderer can show a card's reach regardless
+     * of whether it is currently playable. Per suit: Spades and Diamonds cover the
+     * four orthogonally adjacent tiles around the player (the Diamonds target tiles,
+     * not its landing tile), Clubs cover the player's entire row and column out to
+     * the board edges excluding the player's own tile, and Hearts cover only the
+     * player's own tile. Adjacency and lane tiles are clipped at the board edges.
+     * Window-free: no UI here.
+     */
+    public static List<int[]> affectedTiles(Card card, Player player, Board board) {
+        List<int[]> tiles = new ArrayList<>();
+        int row = player.getRow();
+        int col = player.getCol();
+        switch (card.getSuit()) {
+            case SPADES:
+            case DIAMONDS:
+                // The four orthogonally adjacent tiles, clipped at the board edges.
+                int[][] deltas = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                for (int[] d : deltas) {
+                    int r = row + d[0];
+                    int c = col + d[1];
+                    if (inBounds(r, c)) {
+                        tiles.add(new int[] {r, c});
+                    }
+                }
+                break;
+            case CLUBS:
+                // The full row and column to the edges, skipping the player's own tile.
+                for (int r = 0; r < Board.SIZE; r++) {
+                    if (r != row) {
+                        tiles.add(new int[] {r, col});
+                    }
+                }
+                for (int c = 0; c < Board.SIZE; c++) {
+                    if (c != col) {
+                        tiles.add(new int[] {row, c});
+                    }
+                }
+                break;
+            case HEARTS:
+                // Only the player's own tile.
+                tiles.add(new int[] {row, col});
+                break;
+            default:
+                break;
+        }
+        return tiles;
+    }
+
+    // True when (row, col) lies inside the square grid.
+    private static boolean inBounds(int row, int col) {
+        return row >= 0 && row < Board.SIZE && col >= 0 && col < Board.SIZE;
     }
 
     /*
