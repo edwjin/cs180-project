@@ -19,9 +19,10 @@ import java.util.Random;
  */
 
 class GamePanel extends JPanel {
-    // The board grid and the player; GamePanel only reads and draws them
+    // The board grid, the player, and the stage-one enemy; GamePanel only reads and draws them
     private final Board board;
     private final Player player;
+    private final Enemy enemy;
 
     // The shared card deck; the key handler needs access to it.
     private final Deck deck;
@@ -34,7 +35,7 @@ class GamePanel extends JPanel {
     private static final Color WOOD_BASE = Color.decode("#8b5a2b");
     private static final Color WOOD_LIGHT = Color.decode("#a4713d");
     private static final Color WOOD_DARK = Color.decode("#6b3f1f");
-    private static final Color WOOD_SEAM = Color.decode("#4a2a12");
+    private static final Color WOOD_SEAM = Color.decode("#6f4a28");
 
     // Felt + border palette
     private static final Color FELT_BORDER = Color.decode("#1c4f1d"); // darker green than the felt
@@ -50,11 +51,14 @@ class GamePanel extends JPanel {
         setFocusable(true);
         setBackground(color);
 
-        // Initialize the board, player, and the shared deck, then deal the hand.
+        // Initialize the board, player, and the shared deck, then deal hands.
         board = new Board();
         player = new Player();
+        // Mirror the player's spawn (5, 3) across the vertical center row (3): row 1.
+        enemy = new Enemy(Enemy.EnemyType.BOUNCER, 1, 3);
         deck = new Deck(new Random());
         player.dealInitialHand(deck);
+        enemy.dealInitialHand(deck);
 
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
@@ -133,14 +137,36 @@ class GamePanel extends JPanel {
             }
         }
 
-        // Draw the player on top of the board
+        // Draw the player and enemy on top of the board
         player.draw(g2d, gx + player.getCol() * cell, gy + player.getRow() * cell, cell, cell);
+        if (enemy.isAlive()) {
+            enemy.draw(g2d, gx + enemy.getCol() * cell, gy + enemy.getRow() * cell, cell, cell);
+        }
+
+        // Thick dark-green border framing just the outside edge of the whole 7x7
+        // grid block (where the grid meets the felt margin). The per-tile grid lines
+        // above are left exactly as-is; this frame does not border the felt itself.
+        // Clipped to the board rectangle so the frame never bleeds over the wooden
+        // table strips above and below.
+        Shape prevClip = g2d.getClip();
+        g2d.clipRect(boardX, boardY, boardW, boardH);
+        g2d.setColor(FELT_BORDER);
+        int ob = 8;
+        g2d.fillRect(gx - ob, gy - ob, gridW + 2 * ob, ob);          // top
+        g2d.fillRect(gx - ob, gy + gridH, gridW + 2 * ob, ob);       // bottom
+        g2d.fillRect(gx - ob, gy - ob, ob, gridH + 2 * ob);          // left
+        g2d.fillRect(gx + gridW, gy - ob, ob, gridH + 2 * ob);       // right
+        g2d.setClip(prevClip);
 
         // --- Left sidebar: discard pile count + compact list ---
         drawDiscardSidebar(g2d, 0, STRIP_H, SIDEBAR_W, h - 2 * STRIP_H);
 
-        // --- Stats on the top strip ---
+        // --- Stats on the left of the bottom strip (mirrors the draw pile) ---
         drawStats(g2d, w, h);
+
+        // --- Top strip: enemy face-down hand cards (right to left), enemy HP counter ---
+        drawEnemyHand(g2d, w);
+        drawEnemyStats(g2d, w);
 
         // --- Bottom strip: hand cards centered, draw pile on the right ---
         drawHand(g2d, w, h);
@@ -152,10 +178,14 @@ class GamePanel extends JPanel {
      * a soft light-to-dark gradient and dark seams between planks.
      */
     private void drawWoodenStrip(Graphics2D g, int x, int y, int w, int h) {
-        int plankH = h / 5;
-        for (int i = 0; i * plankH < h; i++) {
-            int py = y + i * plankH;
-            int ph = Math.min(plankH, y + h - py);
+        // Exactly three equal-height planks fill the strip with no cutoff plank.
+        // The last plank absorbs any integer-division remainder so the band always
+        // spans the full strip height.
+        int plankCount = 3;
+        int basePlankH = h / plankCount;
+        for (int i = 0; i < plankCount; i++) {
+            int py = y + i * basePlankH;
+            int ph = (i == plankCount - 1) ? (y + h - py) : basePlankH;
             // Alternate two base tones for the planks
             Color top = (i % 2 == 0) ? WOOD_LIGHT : WOOD_BASE;
             Color bottom = (i % 2 == 0) ? WOOD_BASE : WOOD_DARK;
@@ -177,22 +207,78 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Draws the AP / HP / Coins counters centered on the top wooden strip
-     * in light text so they read against the dark wood.
+     * Draws the enemy's face-down hand cards on the top wooden strip, right to
+     * left (mirroring the player's left-to-right hand on the bottom strip). Only
+     * card backs are rendered; no face-up contents, no selection, no animation.
      */
-    private void drawStats(Graphics2D g, int w, int h) {
+    private void drawEnemyHand(Graphics2D g, int w) {
+        int count = enemy.getHandCount();
+        if (count == 0) {
+            return;
+        }
+        int cardW = 108;
+        int cardH = 156;
+        int gap = 16;
+        int total = count * cardW + (count - 1) * gap;
+        int startX = (w - total) / 2;
+        int topY = (STRIP_H - cardH) / 2;
+
+        // Right-to-left: the first card appears at the right, each subsequent one to its left
+        for (int i = 0; i < count; i++) {
+            drawCardBack(g, startX + (count - 1 - i) * (cardW + gap), topY, cardW, cardH);
+        }
+    }
+
+    /*
+     * Draws the enemy's HP counter on the right side of the top wooden strip,
+     * mirroring the player's AP/HP/Coins stats on the left of the bottom strip.
+     * Vertically centered, right-aligned in light text against the dark wood.
+     */
+    private void drawEnemyStats(Graphics2D g, int w) {
         g.setFont(g.getFont().deriveFont(Font.BOLD, 16f));
         FontMetrics fm = g.getFontMetrics();
-        String text = "AP: " + player.getActionPoints()
-                + "    HP: " + player.getHealth()
-                + "    Coins: " + player.getCoins();
-        int tx = (w - fm.stringWidth(text)) / 2;
-        int ty = 34;
+        String line = "HP: " + enemy.getHealth();
+        int lineW = fm.stringWidth(line);
+        int sx = w - lineW - 34;
+        int ty = (STRIP_H - fm.getHeight()) / 2 + fm.getAscent();
+
         // Soft dark backing plate for legibility
         g.setColor(new Color(0, 0, 0, 90));
-        g.fillRoundRect(tx - 14, ty - 20, fm.stringWidth(text) + 28, 30, 12, 12);
+        g.fillRoundRect(sx - 12, ty - fm.getAscent() - 8, lineW + 24, fm.getHeight() + 16, 12, 12);
         g.setColor(Color.decode("#ffe9b3"));
-        g.drawString(text, tx, ty);
+        g.drawString(line, sx, ty);
+    }
+
+    /*
+     * Draws the AP / HP / Coins counters on the left side of the bottom wooden
+     * strip, mirroring the draw pile on the right. Stacked vertically and
+     * centered within the strip in light text so they read against the dark wood.
+     */
+    private void drawStats(Graphics2D g, int w, int h) {
+        int stripTop = h - STRIP_H;
+        int sx = 34;
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 16f));
+        FontMetrics fm = g.getFontMetrics();
+        String[] lines = {
+                "AP: " + player.getActionPoints(),
+                "HP: " + player.getHealth(),
+                "Coins: " + player.getCoins()
+        };
+        int lineH = fm.getHeight();
+        int blockH = lines.length * lineH;
+        int ty = stripTop + (STRIP_H - blockH) / 2 + fm.getAscent();
+        int widest = 0;
+        for (String line : lines) {
+            widest = Math.max(widest, fm.stringWidth(line));
+        }
+        // Soft dark backing plate for legibility
+        g.setColor(new Color(0, 0, 0, 90));
+        g.fillRoundRect(sx - 12, ty - fm.getAscent() - 8, widest + 24, blockH + 16, 12, 12);
+        g.setColor(Color.decode("#ffe9b3"));
+        for (String line : lines) {
+            g.drawString(line, sx, ty);
+            ty += lineH;
+        }
     }
 
     /*
@@ -319,7 +405,8 @@ class GamePanel extends JPanel {
         int cardW = 108;
         int cardH = 156;
         int px = w - cardW - 34;
-        int py = h - STRIP_H + (STRIP_H - cardH) / 2 + 8;
+        // Nudge the pile up so the "DRAW" caption under it clears the window bottom.
+        int py = h - STRIP_H + (STRIP_H - cardH) / 2 - 10;
 
         // Stack: a few offset backs beneath the top card to imply depth
         for (int i = 3; i >= 1; i--) {
