@@ -30,9 +30,27 @@ class GamePanel extends JPanel {
     // Index of the currently selected hand card, or -1 when nothing is selected.
     private int selectedIndex = -1;
 
-    // Layout constants for the surrounding table furniture
-    private static final int STRIP_H = 200;     // height of each wooden strip
+    // Layout constants for the surrounding table furniture. The strip height and
+    // card dimensions are derived from the panel size in paintComponent (stored in
+    // the instance fields below) so the layout scales linearly with the window.
+    // Everything multiplies the ORIGINAL 1000px-tall design constants by
+    // scale = height / 1000, so at height 1000 the layout reproduces the original
+    // design exactly and at any other height it is a uniform multiple of it.
     private static final int SIDEBAR_W = 170;   // width of the discard sidebar
+
+    // Original 1000px-tall design constants (multiplied by `scale` each paint).
+    private static final int BASE_STRIP_H = 200;     // strip height at scale 1.0
+    private static final int BASE_CARD_W = 108;      // card width at scale 1.0
+    private static final int BASE_CARD_H = 156;      // card height at scale 1.0
+    private static final int BASE_GAP = 16;          // card gap at scale 1.0
+
+    // Derived layout dimensions, recomputed at the start of every paint.
+    private double scale;      // uniform scaling factor = panel height / 1000
+    private int stripH;        // scaled strip height
+    private int cardW;         // scaled card width
+    private int cardH;         // scaled card height
+    private int cardGap;       // scaled gap between cards
+    private static final float MIN_FONT = 9f; // floor so scaled text stays legible
 
     // Wood palette
     private static final Color WOOD_BASE = Color.decode("#8b5a2b");
@@ -182,15 +200,24 @@ class GamePanel extends JPanel {
         int w = getWidth();
         int h = getHeight();
 
+        // Derive the layout from the panel size so everything scales linearly.
+        // scale = height / 1000 reproduces the original 1000px-tall design at
+        // scale 1.0 (200px strips, 108x156 cards) and a uniform multiple elsewhere.
+        scale = h / 1000.0;
+        stripH = Math.max(1, (int) Math.round(BASE_STRIP_H * scale));
+        cardW = (int) Math.round(BASE_CARD_W * scale);
+        cardH = (int) Math.round(BASE_CARD_H * scale);
+        cardGap = Math.max(2, (int) Math.round(BASE_GAP * scale));
+
         // --- Wooden strips: top and bottom ---
-        drawWoodenStrip(g2d, 0, 0, w, STRIP_H);
-        drawWoodenStrip(g2d, 0, h - STRIP_H, w, STRIP_H);
+        drawWoodenStrip(g2d, 0, 0, w, stripH);
+        drawWoodenStrip(g2d, 0, h - stripH, w, stripH);
 
         // --- Board area between the strips, right of the sidebar ---
         int boardX = SIDEBAR_W;
-        int boardY = STRIP_H;
+        int boardY = stripH;
         int boardW = w - SIDEBAR_W;
-        int boardH = h - 2 * STRIP_H;
+        int boardH = h - 2 * stripH;
 
         int cell = Math.min(boardW, boardH) / Board.SIZE;
         int gridW = cell * Board.SIZE;
@@ -230,7 +257,7 @@ class GamePanel extends JPanel {
         g2d.setClip(prevClip);
 
         // --- Left sidebar: discard pile count + compact list ---
-        drawDiscardSidebar(g2d, 0, STRIP_H, SIDEBAR_W, h - 2 * STRIP_H);
+        drawDiscardSidebar(g2d, 0, stripH, SIDEBAR_W, h - 2 * stripH);
 
         // --- Stats on the left of the bottom strip (mirrors the draw pile) ---
         drawStats(g2d, w, h);
@@ -311,16 +338,13 @@ class GamePanel extends JPanel {
         if (count == 0) {
             return;
         }
-        int cardW = 108;
-        int cardH = 156;
-        int gap = 16;
-        int total = count * cardW + (count - 1) * gap;
+        int total = count * cardW + (count - 1) * cardGap;
         int startX = (w - total) / 2;
-        int topY = (STRIP_H - cardH) / 2;
+        int topY = (stripH - cardH) / 2;
 
         // Right-to-left: the first card appears at the right, each subsequent one to its left
         for (int i = 0; i < count; i++) {
-            drawCardBack(g, startX + (count - 1 - i) * (cardW + gap), topY, cardW, cardH);
+            drawCardBack(g, startX + (count - 1 - i) * (cardW + cardGap), topY, cardW, cardH);
         }
     }
 
@@ -330,12 +354,12 @@ class GamePanel extends JPanel {
      * Vertically centered, right-aligned in light text against the dark wood.
      */
     private void drawEnemyStats(Graphics2D g, int w) {
-        g.setFont(g.getFont().deriveFont(Font.BOLD, 16f));
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
         FontMetrics fm = g.getFontMetrics();
         String line = "HP: " + enemy.getHealth();
         int lineW = fm.stringWidth(line);
         int sx = w - lineW - 34;
-        int ty = (STRIP_H - fm.getHeight()) / 2 + fm.getAscent();
+        int ty = (stripH - fm.getHeight()) / 2 + fm.getAscent();
 
         // Soft dark backing plate for legibility
         g.setColor(new Color(0, 0, 0, 90));
@@ -350,9 +374,9 @@ class GamePanel extends JPanel {
      * centered within the strip in light text so they read against the dark wood.
      */
     private void drawStats(Graphics2D g, int w, int h) {
-        int stripTop = h - STRIP_H;
+        int stripTop = h - stripH;
         int sx = 34;
-        g.setFont(g.getFont().deriveFont(Font.BOLD, 16f));
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
         FontMetrics fm = g.getFontMetrics();
         String[] lines = {
                 "AP: " + player.getActionPoints(),
@@ -361,7 +385,7 @@ class GamePanel extends JPanel {
         };
         int lineH = fm.getHeight();
         int blockH = lines.length * lineH;
-        int ty = stripTop + (STRIP_H - blockH) / 2 + fm.getAscent();
+        int ty = stripTop + (stripH - blockH) / 2 + fm.getAscent();
         int widest = 0;
         for (String line : lines) {
             widest = Math.max(widest, fm.stringWidth(line));
@@ -444,12 +468,9 @@ class GamePanel extends JPanel {
         if (hand.isEmpty()) {
             return;
         }
-        int cardW = 108;
-        int cardH = 156;
-        int gap = 16;
-        int total = hand.size() * cardW + (hand.size() - 1) * gap;
+        int total = hand.size() * cardW + (hand.size() - 1) * cardGap;
         int startX = (w - total) / 2;
-        int topY = h - STRIP_H + (STRIP_H - cardH) / 2;
+        int topY = h - stripH + (stripH - cardH) / 2;
 
         boolean apAvailable = player.getActionPoints() > 0;
         for (int i = 0; i < hand.size(); i++) {
@@ -457,8 +478,8 @@ class GamePanel extends JPanel {
             // A card is playable only when its effect can happen AND AP remain.
             boolean playable = apAvailable && CardEffects.isPlayable(card, player, enemy, board);
             boolean selected = (i == selectedIndex);
-            int cardY = topY - (selected ? SELECT_RAISE : 0);
-            drawCardFace(g, card, startX + i * (cardW + gap), cardY, cardW, cardH, selected, !playable);
+            int cardY = topY - (selected ? Math.max(2, (int) Math.round(SELECT_RAISE * scale)) : 0);
+            drawCardFace(g, card, startX + i * (cardW + cardGap), cardY, cardW, cardH, selected, !playable);
         }
     }
 
@@ -467,26 +488,30 @@ class GamePanel extends JPanel {
     // it is drawn with a raised light-blue border.
     private void drawCardFace(Graphics2D g, Card card, int x, int y, int w, int h,
                              boolean selected, boolean dimmed) {
+        double s = scale;
+        int arc = Math.max(4, (int) Math.round(16 * s));
         // Soft drop shadow
         g.setColor(new Color(0, 0, 0, 70));
-        g.fillRoundRect(x + 4, y + 5, w, h, 16, 16);
+        g.fillRoundRect(x + (int) Math.round(4 * s), y + (int) Math.round(5 * s), w, h, arc, arc);
         // Card body: white normally, gray when dimmed
         g.setColor(dimmed ? CARD_DIM : CARD_WHITE);
-        g.fillRoundRect(x, y, w, h, 16, 16);
+        g.fillRoundRect(x, y, w, h, arc, arc);
         g.setColor(dimmed ? new Color(90, 90, 90) : new Color(150, 150, 150));
-        g.drawRoundRect(x, y, w, h, 16, 16);
+        g.drawRoundRect(x, y, w, h, arc, arc);
 
         Color color = dimmed ? Color.decode("#444444") : (isRed(card.getSuit()) ? CARD_RED : CARD_BLACK);
         g.setColor(color);
 
-        int pad = 10;
+        int pad = Math.max(2, (int) Math.round(10 * s));
+        int cornerGlyph = Math.max(4, (int) Math.round(18 * s));
+        float cornerFont = Math.max(MIN_FONT, (float) (22 * s));
         // Corner index: rank above a small suit glyph
-        g.setFont(g.getFont().deriveFont(Font.BOLD, 22f));
+        g.setFont(g.getFont().deriveFont(Font.BOLD, cornerFont));
         FontMetrics fm = g.getFontMetrics();
         String rank = rankLabel(card.getRank());
         g.drawString(rank, x + pad, y + pad + fm.getAscent());
         double glyphY = y + pad + fm.getHeight() + 2;
-        drawSuit(g, card.getSuit(), x + pad, glyphY, 18, 18);
+        drawSuit(g, card.getSuit(), x + pad, glyphY, cornerGlyph, cornerGlyph);
 
         // Large centered suit
         double big = Math.min(w, h) * 0.42;
@@ -496,15 +521,15 @@ class GamePanel extends JPanel {
         Graphics2D gRot = (Graphics2D) g.create();
         gRot.rotate(Math.PI, x + w / 2.0, y + h / 2.0);
         gRot.setColor(color);
-        gRot.setFont(g.getFont().deriveFont(Font.BOLD, 22f));
+        gRot.setFont(g.getFont().deriveFont(Font.BOLD, cornerFont));
         gRot.drawString(rank, x + pad, y + pad + fm.getAscent());
         gRot.dispose();
 
         // Selected card: a thick light-blue border on top of the body
         if (selected) {
             g.setColor(CARD_SELECT_BORDER);
-            g.setStroke(new BasicStroke(4f));
-            g.drawRoundRect(x - 2, y - 2, w + 4, h + 4, 18, 18);
+            g.setStroke(new BasicStroke(Math.max(1.5f, (float) (4 * s))));
+            g.drawRoundRect(x - 2, y - 2, w + 4, h + 4, arc + 2, arc + 2);
             g.setStroke(new BasicStroke(1f));
         }
     }
@@ -514,28 +539,27 @@ class GamePanel extends JPanel {
      * face-down card backs with the remaining count shown on top.
      */
     private void drawDrawPile(Graphics2D g, int w, int h) {
-        int cardW = 108;
-        int cardH = 156;
         int px = w - cardW - 34;
         // Nudge the pile up so the "DRAW" caption under it clears the window bottom.
-        int py = h - STRIP_H + (STRIP_H - cardH) / 2 - 10;
+        int py = h - stripH + (stripH - cardH) / 2 - Math.max(2, (int) Math.round(10 * scale));
 
         // Stack: a few offset backs beneath the top card to imply depth
+        int stackOff = Math.max(2, (int) Math.round(4 * scale));
         for (int i = 3; i >= 1; i--) {
-            drawCardBack(g, px - i * 4, py + i * 4, cardW, cardH);
+            drawCardBack(g, px - i * stackOff, py + i * stackOff, cardW, cardH);
         }
         drawCardBack(g, px, py, cardW, cardH);
 
         // Count label centered on the top card back
         g.setColor(Color.WHITE);
-        g.setFont(g.getFont().deriveFont(Font.BOLD, 20f));
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (20 * scale))));
         FontMetrics fm = g.getFontMetrics();
         String count = String.valueOf(deck.getDrawPileCount());
         g.drawString(count, px + (cardW - fm.stringWidth(count)) / 2, py + cardH / 2 + fm.getAscent() / 2);
 
         // Small caption under the pile
         g.setColor(Color.decode("#ffe9b3"));
-        g.setFont(g.getFont().deriveFont(Font.PLAIN, 12f));
+        g.setFont(g.getFont().deriveFont(Font.PLAIN, Math.max(MIN_FONT, (float) (12 * scale))));
         fm = g.getFontMetrics();
         String caption = "DRAW";
         g.drawString(caption, px + (cardW - fm.stringWidth(caption)) / 2, py + cardH + 16);
@@ -543,19 +567,24 @@ class GamePanel extends JPanel {
 
     // Draws a single face-down card back: dark red body, gold frame, crosshatch.
     private void drawCardBack(Graphics2D g, int x, int y, int w, int h) {
+        double s = scale;
+        int backArc = Math.max(4, (int) Math.round(16 * s));
+        int inner = Math.max(2, (int) Math.round(6 * s));
+        int innerArc = Math.max(3, (int) Math.round(10 * s));
         g.setColor(new Color(0, 0, 0, 70));
-        g.fillRoundRect(x + 4, y + 5, w, h, 16, 16);
+        g.fillRoundRect(x + (int) Math.round(4 * s), y + (int) Math.round(5 * s), w, h, backArc, backArc);
         g.setColor(CARD_BACK);
-        g.fillRoundRect(x, y, w, h, 16, 16);
+        g.fillRoundRect(x, y, w, h, backArc, backArc);
         g.setColor(CARD_BACK_ACCENT);
-        g.setStroke(new BasicStroke(2f));
-        g.drawRoundRect(x + 6, y + 6, w - 12, h - 12, 10, 10);
+        g.setStroke(new BasicStroke(Math.max(1f, (float) (2 * s))));
+        g.drawRoundRect(x + inner, y + inner, w - 2 * inner, h - 2 * inner, innerArc, innerArc);
 
         // Diamond crosshatch clipped to the inner frame
         Shape old = g.getClip();
-        g.setClip(new java.awt.geom.RoundRectangle2D.Double(x + 7, y + 7, w - 14, h - 14, 10, 10));
+        g.setClip(new java.awt.geom.RoundRectangle2D.Double(
+                x + inner + 1, y + inner + 1, w - 2 * (inner + 1), h - 2 * (inner + 1), innerArc, innerArc));
         g.setColor(new Color(0xd9, 0xb4, 0x4a, 90));
-        int step = 10;
+        int step = Math.max(4, (int) Math.round(10 * s));
         for (int d = -h; d < w; d += step) {
             g.drawLine(x + 7 + d, y + 7, x + 7 + d + h, y + 7 + h);
             g.drawLine(x + 7 + d + h, y + 7, x + 7 + d, y + 7 + h);
