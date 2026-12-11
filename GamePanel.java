@@ -30,6 +30,19 @@ class GamePanel extends JPanel {
     // Index of the currently selected hand card, or -1 when nothing is selected.
     private int selectedIndex = -1;
 
+    // Enemy-turn animation: the turn runs one granular step per tick (charge,
+    // then one walk step, then attack) so each mutation is visible on its own
+    // repaint instead of all landing in a single frame.
+    private static final int ENEMY_TURN_TICK_MS = 600;
+    private static final int ENEMY_TURN_STAGE_CHARGE = 0;
+    private static final int ENEMY_TURN_STAGE_WALK = 1;
+    private static final int ENEMY_TURN_STAGE_ATTACK = 2;
+    private Timer enemyTurnTimer;
+    private int enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
+    // True while the enemy-turn timer is running; all player key input is
+    // ignored (including Enter) for the duration.
+    private boolean enemyTurnActive = false;
+
     // Layout constants for the surrounding table furniture. The strip height and
     // card dimensions are derived from the panel size in paintComponent (stored in
     // the instance fields below) so the layout scales linearly with the window.
@@ -94,6 +107,11 @@ class GamePanel extends JPanel {
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
             public void keyPressed(KeyEvent e) {
+                // Player input (all keys, including Enter) is locked out while
+                // the enemy's turn is animating.
+                if (enemyTurnActive) {
+                    return;
+                }
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_UP:
                         player.move(board, -1, 0);
@@ -109,8 +127,7 @@ class GamePanel extends JPanel {
                         break;
                     case KeyEvent.VK_ENTER:
                         player.endTurn();
-                        enemy.takeTurn(board, player);
-                        player.startTurn(deck);
+                        startEnemyTurn();
                         break;
                     case KeyEvent.VK_1:
                         handleSelect(0);
@@ -140,6 +157,58 @@ class GamePanel extends JPanel {
         new Timer(64, e -> {
             repaint();
         }).start();
+    }
+
+    /*
+     * Starts the enemy's turn as a timed sequence of granular steps: tick 1 is
+     * the whole charge (the 2-tile lunge reads as one dash), then one tick per
+     * walk step, and the final tick is the attack. This mirrors takeTurn's
+     * composition of doCharge/doWalkStep/doAttackIfAdjacent step for step. A
+     * dead enemy skips the timer entirely and hands the turn back at once.
+     */
+    private void startEnemyTurn() {
+        if (!enemy.isAlive()) {
+            player.startTurn(deck);
+            return;
+        }
+        enemy.refreshActionPoints();
+        enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
+        enemyTurnActive = true;
+        enemyTurnTimer = new Timer(ENEMY_TURN_TICK_MS, e -> enemyTurnTick());
+        enemyTurnTimer.start();
+    }
+
+    // Runs the next granular step of the enemy's turn, then advances the stage.
+    private void enemyTurnTick() {
+        switch (enemyTurnStage) {
+            case ENEMY_TURN_STAGE_CHARGE:
+                enemy.doCharge(board, player);
+                if (!enemy.isAlive()) {
+                    finishEnemyTurn();
+                    return;
+                }
+                enemyTurnStage = ENEMY_TURN_STAGE_WALK;
+                break;
+            case ENEMY_TURN_STAGE_WALK:
+                if (!enemy.doWalkStep(board, player)) {
+                    enemyTurnStage = ENEMY_TURN_STAGE_ATTACK;
+                }
+                break;
+            case ENEMY_TURN_STAGE_ATTACK:
+                enemy.doAttackIfAdjacent(player);
+                finishEnemyTurn();
+                break;
+            default:
+                break;
+        }
+    }
+
+    // Stops the enemy-turn timer, unlocks player input, and runs the existing
+    // startTurn path (a dead enemy or no steps remaining both land here).
+    private void finishEnemyTurn() {
+        enemyTurnTimer.stop();
+        enemyTurnActive = false;
+        player.startTurn(deck);
     }
 
     /*

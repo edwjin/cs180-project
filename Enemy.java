@@ -160,16 +160,10 @@ class Enemy {
     }
 
     /*
-     * Executes the Bouncer's turn: if not alive, does nothing; if orthogonally
-     * adjacent to the player (Manhattan distance == 1), attacks once
-     * (player.takeDamage(attack)); otherwise moves exactly one tile orthogonally
-     * to reduce Manhattan distance. Never both moves and attacks in one turn.
-     *
-     * Movement rules: prefer the axis with the larger gap; on a tie, prefer the
-     * row axis (deterministic, makes tests pinnable). Walls, tables, edges, and
-     * spike tiles are all treated as blocked for AI movement (spike avoidance is
-     * an AI-only policy; Board and TileType are unchanged). If no reducing move
-     * is legal, the enemy stays in place.
+     * Executes the Bouncer's turn: if not alive, does nothing; otherwise
+     * refreshes action points and composes the granular steps in order — the
+     * charge (doCharge), as many walk steps as fit (doWalkStep), then the
+     * attack evaluation (doAttackIfAdjacent). The net behavior is unchanged:
      *
      * Charge: 1 AP, first action of the turn. A straight line of up to 2 tiles
      * along the farthest axis (larger gap; row wins ties) toward the player,
@@ -179,51 +173,92 @@ class Enemy {
      * and no AP loss. When already adjacent at turn start, or when the first
      * tile of the charge is illegal, the charge is skipped (no AP spent).
      *
-     * Walk: 1 AP per tile while AP remains, using the same greedy larger-gap
-     * axis policy (row wins ties) as before, but now avoiding spikes and
-     * stopping as soon as the Bouncer is adjacent.
+     * Walk: 1 AP per tile while AP remains, greedy larger-gap axis policy
+     * (row wins ties), avoiding spikes, stopping as soon as the Bouncer is
+     * adjacent.
      *
      * Attack: 1 AP, once, when adjacent at the end of the movement phases.
+     *
+     * GamePanel drives the same granular steps one per animation tick so the
+     * enemy's mutations are visible individually instead of landing in a
+     * single repaint.
      */
-   public void takeTurn(Board board, Player player) {
-       if (!isAlive()) {
-           return;
-       }
+    public void takeTurn(Board board, Player player) {
+        if (!isAlive()) {
+            return;
+        }
 
-       refreshActionPoints();
+        refreshActionPoints();
+        doCharge(board, player);
+        while (doWalkStep(board, player)) {
+            // one tile per step; the loop re-checks AP and adjacency each time
+        }
+        doAttackIfAdjacent(player);
+    }
 
-       // --- Charge: always first, 1 AP, up to 2 straight tiles ---
-       if (manhattan(player) > 1 && actionPoints >= 1) {
-           List<int[]> charge = chargePath(board, player.getRow(), player.getCol());
-           if (!charge.isEmpty()) {
-               actionPoints -= 1;
-               for (int[] tile : charge) {
-                   this.row = tile[0];
-                   this.col = tile[1];
-                   if (board.getTile(this.row, this.col) == Board.TileType.SPIKE) {
-                       takeDamage(SPIKE_DAMAGE); // damage only; no stun, no AP loss
-                   }
-               }
-           }
-       }
+    /*
+     * Executes the Bouncer's charge: 1 AP, up to 2 straight tiles along the
+     * farthest axis toward the player (the exact path chargePath computes).
+     * Skipped (empty list returned, no AP spent) when already adjacent, out
+     * of AP, or the first tile of the charge is illegal. Each spike tile
+     * entered deals SPIKE_DAMAGE (no stun, no AP loss); all path tiles are
+     * entered even if the charge kills the Bouncer. Returns the tiles
+     * actually entered (empty list when skipped).
+     *
+     * Package-private (not public) so it does not trip EnemyTest's check that
+     * Enemy exposes no public List-returning method (hand contents stay
+     * hidden). GamePanel and the tests are in the same package.
+     */
+    List<int[]> doCharge(Board board, Player player) {
+        if (manhattan(player) <= 1 || actionPoints < 1) {
+            return new ArrayList<>();
+        }
+        List<int[]> charge = chargePath(board, player.getRow(), player.getCol());
+        if (!charge.isEmpty()) {
+            actionPoints -= 1;
+            for (int[] tile : charge) {
+                this.row = tile[0];
+                this.col = tile[1];
+                if (board.getTile(this.row, this.col) == Board.TileType.SPIKE) {
+                    takeDamage(SPIKE_DAMAGE); // damage only; no stun, no AP loss
+                }
+            }
+        }
+        return charge;
+    }
 
-       // --- Walk: 1 AP per tile, greedy larger-gap axis, avoid spikes, stop adjacent ---
-       while (actionPoints >= 1 && manhattan(player) > 1) {
-           int[] step = nextWalkStep(board, player);
-           if (step == null) {
-               break;
-           }
-           this.row = step[0];
-           this.col = step[1];
-           actionPoints -= 1;
-       }
+    /*
+     * Executes a single walk step: 1 AP, one tile along the greedy larger-gap
+     * axis (row wins ties), avoiding spikes, never entering the player's
+     * tile. Returns false (no AP spent) when out of AP, already adjacent, or
+     * no legal reducing step exists.
+     */
+    boolean doWalkStep(Board board, Player player) {
+        if (actionPoints < 1 || manhattan(player) <= 1) {
+            return false;
+        }
+        int[] step = nextWalkStep(board, player);
+        if (step == null) {
+            return false;
+        }
+        this.row = step[0];
+        this.col = step[1];
+        actionPoints -= 1;
+        return true;
+    }
 
-       // --- Attack: 1 AP, once, when adjacent at the end of the phases ---
-       if (manhattan(player) == 1 && actionPoints >= 1) {
-           player.takeDamage(attack);
-           actionPoints -= 1;
-       }
-   }
+    /*
+     * Executes the attack: 1 AP, once, only when orthogonally adjacent
+     * (Manhattan distance == 1). Returns whether the attack landed.
+     */
+    boolean doAttackIfAdjacent(Player player) {
+        if (manhattan(player) != 1 || actionPoints < 1) {
+            return false;
+        }
+        player.takeDamage(attack);
+        actionPoints -= 1;
+        return true;
+    }
 
    // Manhattan distance between this enemy and the player.
    private int manhattan(Player player) {
