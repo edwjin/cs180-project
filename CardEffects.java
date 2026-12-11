@@ -44,14 +44,22 @@ class CardEffects {
         return card.getRank();
     }
 
-    // Ranged (Clubs) damage: max(1, value - (4 - min(distance, 4))).
-    private static int rangedDamage(Card card, int distance) {
-        return Math.max(1, card.getRank() - (4 - Math.min(distance, 4)));
+    /*
+     * Ranged (Clubs) falloff formula: max(1, rank - (4 - min(distance, 4))).
+     * Public static helper so the player card path and the enemy AI share the
+     * single source of truth for the value (no formula duplication). Pure: takes
+     * the raw rank and tile distance, returns the damage.
+     */
+    public static int rangedFalloff(int rank, int distance) {
+        return Math.max(1, rank - (4 - Math.min(distance, 4)));
     }
 
-    // Shove (Diamonds) damage tier: 2-6 -> 1, 7-10 -> 2, J/Q/K -> 3, Ace -> 1.
-    private static int shoveDamage(Card card) {
-        int rank = card.getRank();
+    /*
+     * Shove (Diamonds) damage tier: 2-6 -> 1, 7-10 -> 2, J/Q/K -> 3, Ace -> 1.
+     * Public static helper shared by the player card path and the enemy AI.
+     * Pure: takes the raw rank, returns the tier damage.
+     */
+    public static int shoveTier(int rank) {
         if (rank == 1) {
             return 1;
         } else if (rank >= 2 && rank <= 6) {
@@ -165,7 +173,7 @@ class CardEffects {
                 enemy.takeDamage(meleeDamage(card));
                 break;
             case CLUBS:
-                enemy.takeDamage(rangedDamage(card, tileDistance(player, enemy)));
+                enemy.takeDamage(rangedFalloff(card.getRank(), tileDistance(player, enemy)));
                 break;
             case HEARTS:
                 player.heal(card.getRank());
@@ -208,7 +216,7 @@ class CardEffects {
         enemy.move(board, dRow, dCol);
         boolean moved = enemy.getRow() != oldRow || enemy.getCol() != oldCol;
 
-        int damage = shoveDamage(card);
+        int damage = shoveTier(card.getRank());
         if (moved && board.getTile(enemy.getRow(), enemy.getCol()) == Board.TileType.SPIKE) {
             damage += Player.SPIKE_DAMAGE;
         }

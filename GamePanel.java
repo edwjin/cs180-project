@@ -108,6 +108,7 @@ class GamePanel extends JPanel {
                         break;
                     case KeyEvent.VK_ENTER:
                         player.endTurn();
+                        enemy.takeTurn(board, player);
                         player.startTurn(deck);
                         break;
                     case KeyEvent.VK_1:

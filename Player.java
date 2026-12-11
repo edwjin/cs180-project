@@ -234,6 +234,26 @@ class Player {
     }
 
     /*
+     * Pushes the player one tile by (dRow, dCol) with no action-point cost. This
+     * is the enemy Diamond shove seam: it clamps at board edges and tables (the
+     * move simply does not happen when the destination is not walkable) and, on a
+     * successful push onto a spike, deals SPIKE_DAMAGE. Unlike move(), a pushed
+     * player never collects a coin — coin pickup is only for the player's own
+     * voluntary steps. Package-private: only the enemy AI's card-play path uses it.
+     */
+    void push(Board board, int dRow, int dCol) {
+        int newRow = row + dRow;
+        int newCol = col + dCol;
+        if (board.isWalkable(newRow, newCol)) {
+            this.row = newRow;
+            this.col = newCol;
+            if (board.getTile(newRow, newCol) == Board.TileType.SPIKE) {
+                takeDamage(SPIKE_DAMAGE);
+            }
+        }
+    }
+
+    /*
      * Applies the effects of entering the tile at (row, col). Coin tiles are
      * collected (removed from the board, coin counter incremented). Spike tiles
      * deal SPIKE_DAMAGE to the player but remain spikes.

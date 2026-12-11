@@ -138,6 +138,80 @@ class Enemy {
         }
     }
 
+    /*
+     * Executes the Bouncer's turn: if not alive, does nothing; if orthogonally
+     * adjacent to the player (Manhattan distance == 1), attacks once
+     * (player.takeDamage(attack)); otherwise moves exactly one tile orthogonally
+     * to reduce Manhattan distance. Never both moves and attacks in one turn.
+     *
+     * Movement rules: prefer the axis with the larger gap; on a tie, prefer the
+     * row axis (deterministic, makes tests pinnable). Walls, tables, edges, and
+     * spike tiles are all treated as blocked for AI movement (spike avoidance is
+     * an AI-only policy; Board and TileType are unchanged). If no reducing move
+     * is legal, the enemy stays in place.
+     */
+    public void takeTurn(Board board, Player player) {
+        if (!isAlive()) {
+            return;
+        }
+
+        int dRow = player.getRow() - this.row;
+        int dCol = player.getCol() - this.col;
+        int manhattan = Math.abs(dRow) + Math.abs(dCol);
+
+        // Adjacent: attack and return (never also moves)
+        if (manhattan == 1) {
+            player.takeDamage(attack);
+            return;
+        }
+
+        int absDRow = Math.abs(dRow);
+        int absDCol = Math.abs(dCol);
+        int stepRow = (dRow > 0) ? 1 : -1; // direction toward player on the row axis
+        int stepCol = (dCol > 0) ? 1 : -1; // direction toward player on the col axis
+
+        boolean canRow = absDRow > 0;
+        boolean canCol = absDCol > 0;
+
+        // Preferred axis: larger gap; row wins ties (deterministic)
+        boolean tryRowFirst = absDRow >= absDCol;
+
+        if (tryRowFirst) {
+            if (canRow && isSafeForAI(board, this.row + stepRow, this.col)) {
+                this.row += stepRow;
+                return;
+            }
+            if (canCol && isSafeForAI(board, this.row, this.col + stepCol)) {
+                this.col += stepCol;
+                return;
+            }
+        } else {
+            if (canCol && isSafeForAI(board, this.row, this.col + stepCol)) {
+                this.col += stepCol;
+                return;
+            }
+            if (canRow && isSafeForAI(board, this.row + stepRow, this.col)) {
+                this.row += stepRow;
+                return;
+            }
+        }
+        // No reducing move is legal; stay in place
+    }
+
+    /*
+     * AI-movement safety check: returns true only when (r, c) is inside the board
+     * bounds, is not a table, and is not a spike. This is separate from
+     * Board.isWalkable (which considers spikes walkable); spike avoidance is an
+     * AI policy decision, not a board property.
+     */
+    private boolean isSafeForAI(Board board, int r, int c) {
+        if (r < 0 || r >= Board.SIZE || c < 0 || c >= Board.SIZE) {
+            return false;
+        }
+        Board.TileType tile = board.getTile(r, c);
+        return tile != Board.TileType.TABLE && tile != Board.TileType.SPIKE;
+    }
+
     // Draws the enemy as a red circle centered within the given cell rectangle
     public void draw(Graphics2D g, int cellX, int cellY, int cellW, int cellH) {
         // Inset the circle so it fits comfortably inside the square
