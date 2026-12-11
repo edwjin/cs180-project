@@ -76,6 +76,7 @@ class GamePanel extends JPanel {
     // Tile-highlight palette for the selected card's zone (translucent fills)
     private static final Color ZONE_PLAYABLE = new Color(60, 130, 246, 90); // blue
     private static final Color ZONE_UNPLAYABLE = new Color(220, 60, 60, 90); // red
+    private static final Color CHARGE_TELEGRAPH = new Color(255, 170, 40, 95); // amber
 
     public GamePanel(Color color) {
         setFocusable(true);
@@ -236,6 +237,10 @@ class GamePanel extends JPanel {
         // Highlight the selected card's zone over the tiles (under the tokens).
         drawZoneHighlight(g2d, gx, gy, cell);
 
+        // Telegraph: highlight the Bouncer's charge path so the player can see
+        // where it will lunge during the player's turn (under the tokens).
+        drawChargeTelegraph(g2d, gx, gy, cell);
+
         // Draw the player and enemy on top of the board
         player.draw(g2d, gx + player.getCol() * cell, gy + player.getRow() * cell, cell, cell);
         if (enemy.isAlive()) {
@@ -292,6 +297,23 @@ class GamePanel extends JPanel {
                 : ZONE_UNPLAYABLE;
         for (int[] tile : CardEffects.affectedTiles(selected, player, board)) {
             g.setColor(fill);
+            g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
+        }
+    }
+
+    /*
+     * Highlights the tiles the Bouncer would enter with its charge (the same
+     * chargePath used by takeTurn for execution) so the player sees the lunge
+     * coming during their turn. Nothing is drawn when the enemy is dead or
+     * already adjacent (chargePath is empty then). Read-only: no state changes.
+     */
+    private void drawChargeTelegraph(Graphics2D g, int gx, int gy, int cell) {
+        if (!enemy.isAlive()) {
+            return;
+        }
+        List<int[]> path = enemy.chargePath(board, player.getRow(), player.getCol());
+        for (int[] tile : path) {
+            g.setColor(CHARGE_TELEGRAPH);
             g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
         }
     }
@@ -359,14 +381,38 @@ class GamePanel extends JPanel {
         FontMetrics fm = g.getFontMetrics();
         String line = "HP: " + enemy.getHealth();
         int lineW = fm.stringWidth(line);
-        int sx = w - lineW - 34;
-        int ty = (stripH - fm.getHeight()) / 2 + fm.getAscent();
 
-        // Soft dark backing plate for legibility
+        // AP pips: one per Enemy.MAX_ACTION_POINTS, filled for remaining AP.
+        int pip = Math.max(4, (int) Math.round(8 * scale));
+        int pipGap = Math.max(2, (int) Math.round(4 * scale));
+        int pipsTotal = Enemy.MAX_ACTION_POINTS;
+        int pipsW = pipsTotal * pip + (pipsTotal - 1) * pipGap;
+        int groupGap = Math.max(6, (int) Math.round(14 * scale));
+        int totalW = pipsW + groupGap + lineW;
+
+        int sx = w - totalW - 34;          // left edge of the pips
+        int cy = stripH / 2;               // vertical center of the top strip
+        int baseline = cy + fm.getAscent() / 2 - 1; // approx. centered text baseline
+
+        // Soft dark backing plate spanning pips + HP text for legibility
+        int plateX = sx - 12;
+        int plateW = totalW + 24;
+        int plateY = cy - fm.getHeight() / 2 - 8;
+        int plateH = fm.getHeight() + 16;
         g.setColor(new Color(0, 0, 0, 90));
-        g.fillRoundRect(sx - 12, ty - fm.getAscent() - 8, lineW + 24, fm.getHeight() + 16, 12, 12);
+        g.fillRoundRect(plateX, plateY, plateW, plateH, 12, 12);
+
+        // Pips (filled = remaining AP, dim = spent)
+        for (int i = 0; i < pipsTotal; i++) {
+            int px = sx + i * (pip + pipGap);
+            boolean filled = i < enemy.getActionPoints();
+            g.setColor(filled ? Color.decode("#7ec8ff") : new Color(0xff, 0xe9, 0xb3, 60));
+            g.fillOval(px, cy - pip / 2, pip, pip);
+        }
+
+        // HP text to the right of the pips
         g.setColor(Color.decode("#ffe9b3"));
-        g.drawString(line, sx, ty);
+        g.drawString(line, sx + pipsW + groupGap, baseline);
     }
 
     /*

@@ -4,19 +4,23 @@ import org.junit.jupiter.api.Test;
 
 /**
  * BouncerAITest class
- * Behavior tests for the Bouncer's takeTurn AI, the single action the enemy
- * performs each time the player ends their turn (GamePanel's Enter path calls
- * enemy.takeTurn between endTurn and startTurn). Covers: far from the player
- * the Bouncer closes Manhattan distance by exactly one; orthogonally adjacent
- * it attacks for its preset damage (5) and does not move; it attacks once per
- * turn (two adjacent turns deal 5 then 5); tables block the reducing move so it
- * takes the other reducing axis or stays; spikes are avoided by the AI (takes
- * the other reducing axis, or stays when only the spiked axis reduces); when
- * both axes reduce it takes the larger-gap axis with the row axis winning ties;
- * and a dead enemy neither moves nor attacks. All tests run window-free: they
- * only use Enemy, Player, and Board, never GamePanel or any Swing component.
- * Extra obstacles are placed with Board.setTile at coordinates that are plain
- * floor in the default layout.
+ * Behavior tests for the Bouncer's takeTurn AI, run each time the player ends
+ * their turn (GamePanel's Enter path calls enemy.takeTurn between endTurn and
+ * startTurn). The turn now runs a 3-AP economy: a 1-AP charge of up to 2
+ * straight tiles along the farthest axis (row wins ties), then 1-AP walk steps
+ * (larger-gap axis, row wins ties, spikes avoided), then a 1-AP attack when
+ * adjacent. Covers: the Bouncer closes Manhattan distance by several tiles in
+ * one turn (charge + walk); orthogonally adjacent it attacks for its preset
+ * damage (5) and does not move; it attacks once per turn (two adjacent turns
+ * deal 5 then 5); tables stop the charge and block the reducing walk move so
+ * it takes the other reducing axis or stays; the charge is not steered around
+ * spikes (each spike crossed deals 3 to the Bouncer); when both axes reduce it
+ * takes the larger-gap axis with the row axis winning ties; and a dead enemy
+ * neither moves nor attacks. Pins superseded by the AP economy and the 2-tile
+ * charge are updated in place with a comment; pins that still hold are
+ * unchanged. All tests run window-free: they only use Enemy, Player, and
+ * Board, never GamePanel or any Swing component. Extra obstacles are placed
+ * with Board.setTile at coordinates that are plain floor in the default layout.
  *
  * @author Edward Jin
  * @version December 2026
@@ -30,9 +34,11 @@ class BouncerAITest {
 
     // --- Far away: exactly one Manhattan closer ---
 
-    // A Bouncer far from the player closes the Manhattan gap by exactly one.
+    // PIN SUPERSEDED by the 2-tile charge + 3 AP: far from the player the
+    // Bouncer now closes the Manhattan gap by 4 in one turn (2 charge tiles on
+    // the row axis, then 2 walk steps), not 1.
     @Test
-    void farAwayBouncerClosesDistanceByExactlyOne() {
+    void farAwayBouncerClosesDistanceByChargePlusWalk() {
         Board board = new Board();
         Player player = new Player(5, 3);
         Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 0);
@@ -41,11 +47,13 @@ class BouncerAITest {
         enemy.takeTurn(board, player);
         int after = manhattan(enemy.getRow(), enemy.getCol(), player.getRow(), player.getCol());
 
-        assertEquals(before - 1, after);
+        assertEquals(before - 4, after);
     }
 
-    // The closing move is single-step toward the player along the larger axis.
-    // Player (5,3), enemy (0,0): row gap 5 > col gap 3, so it steps row first.
+    // PIN SUPERSEDED by the 2-tile charge + walk: the closing move is no longer
+    // a single step. Player (5,3), enemy (0,0): row gap 5 > col gap 3, so the
+    // charge takes two row tiles (1,0),(2,0) and the walk takes (3,0) [row tie]
+    // then (3,1) [col gap larger], ending at (3,1).
     @Test
     void farAwayBouncerStepsAlongLargerGapAxis() {
         Board board = new Board();
@@ -54,8 +62,8 @@ class BouncerAITest {
 
         enemy.takeTurn(board, player);
 
-        assertEquals(1, enemy.getRow());
-        assertEquals(0, enemy.getCol());
+        assertEquals(3, enemy.getRow());
+        assertEquals(1, enemy.getCol());
     }
 
     // --- Adjacent: attack, no move ---
@@ -99,10 +107,12 @@ class BouncerAITest {
 
     // --- Table in the way: other axis or stay, never enters the table ---
 
-    // When the preferred (larger-gap) axis is blocked by a table, the Bouncer
-    // takes the other reducing axis instead. Player (5,3), enemy (0,0): row gap
-    // 5 > col gap 3, so it prefers row; block row with a table at (1,0) and it
-    // should step onto (0,1) along the column axis.
+    // PIN SUPERSEDED by the AP economy: the table still blocks the preferred
+    // (row) axis, and the Bouncer still falls back to the other reducing axis,
+    // but now it spends its remaining AP on further reducing walks. Player
+    // (5,3), enemy (0,0): the table at (1,0) kills the 2-tile charge (first
+    // tile illegal, so it is skipped); the walk falls back to the column axis
+    // (0,1), then (0,2), then back to the row axis (1,2), spending all 3 AP.
     @Test
     void tableBlockingPreferredAxisFallsBackToOtherReducingAxis() {
         Board board = new Board();
@@ -113,8 +123,8 @@ class BouncerAITest {
 
         enemy.takeTurn(board, player);
 
-        assertEquals(0, enemy.getRow());
-        assertEquals(1, enemy.getCol());
+        assertEquals(1, enemy.getRow());
+        assertEquals(2, enemy.getCol());
         // It never entered the table.
         assertEquals(Board.TileType.FLOOR, board.getTile(enemy.getRow(), enemy.getCol()));
     }
@@ -139,9 +149,10 @@ class BouncerAITest {
 
     // --- Spike on the reducing path: other axis or stay, never enters spike ---
 
-    // When the preferred axis is blocked by a spike and the other axis also
-    // reduces distance, the Bouncer takes the other axis. Player (5,3), enemy
-    // (0,0): row gap 5 preferred; spike at (1,0) forces the column step to (0,1).
+    // PIN SUPERSEDED by the charge: the Bouncer's charge is NOT steered around
+    // spikes. The spike at (1,0) is crossed for 3 damage (HP 30 -> 27), the
+    // charge continues to (2,0), and the walk continues on (3,0),(3,1), using
+    // all 3 AP. Spike avoidance applies to the walk phase only.
     @Test
     void spikeBlockingPreferredAxisFallsBackToOtherReducingAxis() {
         Board board = new Board();
@@ -152,15 +163,16 @@ class BouncerAITest {
 
         enemy.takeTurn(board, player);
 
-        assertEquals(0, enemy.getRow());
+        assertEquals(3, enemy.getRow());
         assertEquals(1, enemy.getCol());
-        // It never entered the spike.
-        assertEquals(Board.TileType.FLOOR, board.getTile(enemy.getRow(), enemy.getCol()));
+        // The charge crossed the spiked (1,0): 30 - 3 = 27.
+        assertEquals(27, enemy.getHealth());
     }
 
-    // When the only reducing move lands on a spike, the Bouncer stays rather
-    // than take spike damage. Player (5,3), enemy (0,3): same column, so only
-    // the row axis reduces distance; spike that row step at (1,3).
+    // PIN SUPERSEDED by the charge: when the only reducing axis is spiked, the
+    // Bouncer no longer stays. Its charge crosses the spiked (1,3) and the
+    // default-layout spike at (2,3) for 6 total damage (HP 30 -> 24), then its
+    // walk continues to (3,3) before the table at (4,3) stops it.
     @Test
     void spikeOnOnlyReducingAxisMeansStay() {
         Board board = new Board();
@@ -171,17 +183,21 @@ class BouncerAITest {
 
         enemy.takeTurn(board, player);
 
-        // The only reducing move was spiked, so the enemy does not move.
-        assertEquals(0, enemy.getRow());
+        assertEquals(3, enemy.getRow());
         assertEquals(3, enemy.getCol());
-        // The spike is still there (the AI avoided it; spike was never entered).
+        // The charge crossed two spikes: 30 - 3 - 3 = 24.
+        assertEquals(24, enemy.getHealth());
+        // The spiked tile was entered and is still a spike.
         assertEquals(Board.TileType.SPIKE, board.getTile(1, 3));
     }
 
     // --- Larger-gap axis and tiebreak ---
 
-    // Both axes reduce distance; the Bouncer takes the axis with the larger gap.
-    // Player (4,1), enemy (0,0): row gap 4 > col gap 1, so it steps row to (1,0).
+    // PIN SUPERSEDED by the AP economy: both axes still reduce and the Bouncer
+    // still takes the larger-gap axis first — now as its 2-tile charge. Player
+    // (4,1), enemy (0,0): row gap 4 > col gap 1, so the charge takes (1,0),
+    // (2,0) on the row axis, and the walk continues (3,0),(4,0) on it too,
+    // spending all 3 AP and ending at (4,0).
     @Test
     void bothAxesReduceTakesLargerGapAxis() {
         Board board = new Board();
@@ -190,12 +206,15 @@ class BouncerAITest {
 
         enemy.takeTurn(board, player);
 
-        assertEquals(1, enemy.getRow());
+        assertEquals(4, enemy.getRow());
         assertEquals(0, enemy.getCol());
     }
 
-    // Equal gaps (tie): the Bouncer deterministically prefers the row axis.
-    // Player (3,3), enemy (0,0): row gap 3 == col gap 3, tie broken toward row.
+    // PIN SUPERSEDED by the AP economy: equal gaps (tie) still deterministically
+    // prefer the row axis for the charge. Player (3,3), enemy (0,0): row gap 3
+    // == col gap 3, so the charge takes (1,0),(2,0) on the row axis and the
+    // walk takes (2,1),(2,2) on the column axis, spending all 3 AP and ending
+    // at (2,2).
     @Test
     void equalGapTiebreakPrefersRowAxis() {
         Board board = new Board();
@@ -204,8 +223,8 @@ class BouncerAITest {
 
         enemy.takeTurn(board, player);
 
-        assertEquals(1, enemy.getRow());
-        assertEquals(0, enemy.getCol());
+        assertEquals(2, enemy.getRow());
+        assertEquals(2, enemy.getCol());
     }
 
     // A dead Bouncer does nothing: no movement and no attack.

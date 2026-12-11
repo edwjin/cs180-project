@@ -20,6 +20,12 @@ class Enemy {
     // Number of cards dealt to the enemy hand at spawn (mirrors Player.MAX_HAND_SIZE)
     public static final int MAX_HAND_SIZE = 4;
 
+    // Action points the enemy has at the start of its own turn (mirrors Player.MAX_ACTION_POINTS).
+    public static final int MAX_ACTION_POINTS = 3;
+
+    // Damage the Bouncer takes for each spike tile its charge crosses.
+    public static final int SPIKE_DAMAGE = 3;
+
     // Enemy type presets: each carries its own max health and attack value.
     public enum EnemyType {
         BOUNCER(30, 5),
@@ -58,6 +64,10 @@ class Enemy {
     // The enemy's hand of cards, never larger than MAX_HAND_SIZE.
     private final List<Card> hand;
 
+    // Action points remaining this enemy turn; refreshed to MAX_ACTION_POINTS at
+    // the start of takeTurn.
+    private int actionPoints;
+
     /*
      * Creates an enemy of the given type at the specified board position.
      * The caller is responsible for ensuring (row, col) is a clean floor tile,
@@ -90,6 +100,17 @@ class Enemy {
 
     public int getAttack() {
         return attack;
+    }
+
+    // Remaining action points for the current enemy turn.
+    public int getActionPoints() {
+        return actionPoints;
+    }
+
+    // Refreshes the enemy's action points to the per-turn maximum. Called by
+    // takeTurn at the start of each enemy turn.
+    public void refreshActionPoints() {
+        this.actionPoints = MAX_ACTION_POINTS;
     }
 
     /*
@@ -149,54 +170,171 @@ class Enemy {
      * spike tiles are all treated as blocked for AI movement (spike avoidance is
      * an AI-only policy; Board and TileType are unchanged). If no reducing move
      * is legal, the enemy stays in place.
+     *
+     * Charge: 1 AP, first action of the turn. A straight line of up to 2 tiles
+     * along the farthest axis (larger gap; row wins ties) toward the player,
+     * stopping before a table or the board edge and stopping when adjacent
+     * (it never enters the player's tile). Spikes are NOT avoided: each spike
+     * tile the charge enters deals SPIKE_DAMAGE to the Bouncer, with no stun
+     * and no AP loss. When already adjacent at turn start, or when the first
+     * tile of the charge is illegal, the charge is skipped (no AP spent).
+     *
+     * Walk: 1 AP per tile while AP remains, using the same greedy larger-gap
+     * axis policy (row wins ties) as before, but now avoiding spikes and
+     * stopping as soon as the Bouncer is adjacent.
+     *
+     * Attack: 1 AP, once, when adjacent at the end of the movement phases.
      */
-    public void takeTurn(Board board, Player player) {
-        if (!isAlive()) {
-            return;
-        }
+   public void takeTurn(Board board, Player player) {
+       if (!isAlive()) {
+           return;
+       }
 
-        int dRow = player.getRow() - this.row;
-        int dCol = player.getCol() - this.col;
-        int manhattan = Math.abs(dRow) + Math.abs(dCol);
+       refreshActionPoints();
 
-        // Adjacent: attack and return (never also moves)
-        if (manhattan == 1) {
-            player.takeDamage(attack);
-            return;
-        }
+       // --- Charge: always first, 1 AP, up to 2 straight tiles ---
+       if (manhattan(player) > 1 && actionPoints >= 1) {
+           List<int[]> charge = chargePath(board, player.getRow(), player.getCol());
+           if (!charge.isEmpty()) {
+               actionPoints -= 1;
+               for (int[] tile : charge) {
+                   this.row = tile[0];
+                   this.col = tile[1];
+                   if (board.getTile(this.row, this.col) == Board.TileType.SPIKE) {
+                       takeDamage(SPIKE_DAMAGE); // damage only; no stun, no AP loss
+                   }
+               }
+           }
+       }
 
-        int absDRow = Math.abs(dRow);
-        int absDCol = Math.abs(dCol);
-        int stepRow = (dRow > 0) ? 1 : -1; // direction toward player on the row axis
-        int stepCol = (dCol > 0) ? 1 : -1; // direction toward player on the col axis
+       // --- Walk: 1 AP per tile, greedy larger-gap axis, avoid spikes, stop adjacent ---
+       while (actionPoints >= 1 && manhattan(player) > 1) {
+           int[] step = nextWalkStep(board, player);
+           if (step == null) {
+               break;
+           }
+           this.row = step[0];
+           this.col = step[1];
+           actionPoints -= 1;
+       }
 
-        boolean canRow = absDRow > 0;
-        boolean canCol = absDCol > 0;
+       // --- Attack: 1 AP, once, when adjacent at the end of the phases ---
+       if (manhattan(player) == 1 && actionPoints >= 1) {
+           player.takeDamage(attack);
+           actionPoints -= 1;
+       }
+   }
 
-        // Preferred axis: larger gap; row wins ties (deterministic)
-        boolean tryRowFirst = absDRow >= absDCol;
+   // Manhattan distance between this enemy and the player.
+   private int manhattan(Player player) {
+       return Math.abs(player.getRow() - this.row) + Math.abs(player.getCol() - this.col);
+   }
 
-        if (tryRowFirst) {
-            if (canRow && isSafeForAI(board, this.row + stepRow, this.col)) {
-                this.row += stepRow;
-                return;
-            }
-            if (canCol && isSafeForAI(board, this.row, this.col + stepCol)) {
-                this.col += stepCol;
-                return;
-            }
-        } else {
-            if (canCol && isSafeForAI(board, this.row, this.col + stepCol)) {
-                this.col += stepCol;
-                return;
-            }
-            if (canRow && isSafeForAI(board, this.row + stepRow, this.col)) {
-                this.row += stepRow;
-                return;
-            }
-        }
-        // No reducing move is legal; stay in place
-    }
+   /*
+    * Computes the single-tile walk step the Bouncer would take right now, or
+    * null when no legal reducing step exists. Prefers the axis with the larger
+    * gap (row wins ties); each candidate tile must be inside the board, not a
+    * table, not a spike, and not the player's own tile.
+    */
+   private int[] nextWalkStep(Board board, Player player) {
+       int dRow = player.getRow() - this.row;
+       int dCol = player.getCol() - this.col;
+       int absDRow = Math.abs(dRow);
+       int absDCol = Math.abs(dCol);
+       boolean rowFirst = absDRow >= absDCol;
+
+       if (rowFirst) {
+           int[] rowStep = reducingStep(board, dRow, dCol, true, player);
+           if (rowStep != null) {
+               return rowStep;
+           }
+           return reducingStep(board, dRow, dCol, false, player);
+       } else {
+           int[] colStep = reducingStep(board, dRow, dCol, false, player);
+           if (colStep != null) {
+               return colStep;
+           }
+           return reducingStep(board, dRow, dCol, true, player);
+       }
+   }
+
+   // The reducing step along the given axis, or null when it is not legal.
+   private int[] reducingStep(Board board, int dRow, int dCol, boolean useRow, Player player) {
+       if (useRow) {
+           if (dRow == 0) {
+               return null;
+           }
+           int nr = this.row + ((dRow > 0) ? 1 : -1);
+           if (isSafeForAI(board, nr, this.col) && !(nr == player.getRow() && this.col == player.getCol())) {
+               return new int[] {nr, this.col};
+           }
+           return null;
+       } else {
+           if (dCol == 0) {
+               return null;
+           }
+           int nc = this.col + ((dCol > 0) ? 1 : -1);
+           if (isSafeForAI(board, this.row, nc) && !(this.row == player.getRow() && nc == player.getCol())) {
+               return new int[] {this.row, nc};
+           }
+           return null;
+       }
+   }
+
+   /*
+    * Pure: computes the tiles (up to 2) the Bouncer's charge would enter,
+    * starting from its current position, toward the player at (playerRow,
+    * playerCol). The charge is a straight line along the farthest axis (larger
+    * gap; row wins ties). It stops before a table or the board edge, and stops
+    * when adjacent (it never enters the player's tile). Spikes are NOT a stop:
+    * a spike tile is entered and reported (execution then deals SPIKE_DAMAGE).
+    * An empty list means the charge is skipped (already adjacent or no legal
+    * tile). Used by takeTurn for execution and by GamePanel for the telegraph.
+    */
+   // Package-private (not public) so it does not trip EnemyTest's check that
+   // Enemy exposes no public List-returning method (hand contents stay hidden).
+   // GamePanel and the tests are in the same package and can still call it.
+   List<int[]> chargePath(Board board, int playerRow, int playerCol) {
+       List<int[]> path = new ArrayList<>();
+       int dRow = playerRow - this.row;
+       int dCol = playerCol - this.col;
+       int absDRow = Math.abs(dRow);
+       int absDCol = Math.abs(dCol);
+
+       // Already adjacent (or on the player's tile): no charge.
+       if (absDRow + absDCol <= 1) {
+           return path;
+       }
+
+       boolean useRow = absDRow >= absDCol; // larger gap; row wins ties
+       int stepR = (dRow > 0) ? 1 : ((dRow < 0) ? -1 : 0);
+       int stepC = (dCol > 0) ? 1 : ((dCol < 0) ? -1 : 0);
+       int r = this.row;
+       int c = this.col;
+
+       for (int i = 0; i < 2; i++) {
+           if (useRow) {
+               r += stepR;
+           } else {
+               c += stepC;
+           }
+           // Stop before a table or the board edge (no table damage).
+           if (r < 0 || r >= Board.SIZE || c < 0 || c >= Board.SIZE
+                   || board.getTile(r, c) == Board.TileType.TABLE) {
+               break;
+           }
+           // Never enter the player's tile.
+           if (r == playerRow && c == playerCol) {
+               break;
+           }
+           path.add(new int[] {r, c});
+           // Stop when adjacent after this tile.
+           if (Math.abs(playerRow - r) + Math.abs(playerCol - c) <= 1) {
+               break;
+           }
+       }
+       return path;
+   }
 
     /*
      * AI-movement safety check: returns true only when (r, c) is inside the board
