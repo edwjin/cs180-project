@@ -31,3 +31,27 @@ Decomposition:
 | 21 | Twist part 4: perks carry over | test |
 | 22 | Sprites and animation | eyes |
 | 23 | README, tour, final checks | run |
+
+### Entry 1 — Decomposition review
+Prompt(s): I asked the agent to take a look at the current code and my decomposition table. I asked it to identify ordering problems, missing steps, or incorrect oracles it could find. 
+Result: there was no code diff, the agent pointed out ordering or oracle problems in my original table. I judged each point and took the criticisms that I found to be valid, but also rejected some that I felt like were not an issue. For example it said that 2 rows that work on the same feature were too far apart, but it was intentional because they had varying depth. I then rewrote the table into the current 23 row table. 
+Verified by: each row built on files from a previous row without reordering. 
+Went wrong:  knowledge gap. My first ordering had steps depending on things that did not exist yet. I had the agent check the plan before coding, and then decided on each point myself. 
+
+### Entry 2 — Card UI
+Prompt(s):   In my original prompt I asked for the agent to build the card ui, with 2 strips at the top and bottom of the playing board that would hold the cards. I said that the cards should be in the middle of the BOARD, then contradicted myself in the acceptance statement by saying success looked like the cards being in the middle of the STRIP. I caught and fixed this before sending. Then, I sent a ui polish prompt that asked it to thicken lines in my grid, but I did not name which of the three border layers I meant, and the agent did not guess right. It took another prompt to fix it. 
+Result:      The first diff was accepted, the wooden strips and card visualizations were added, backend untouched. The polish diff was accepted, but my line thicken request wasn't specific enough and the agent didn't guess everything I wanted, had to prompt again. 
+Verified by: I ran Main.java, tested the acceptance features from my prompt. 
+Went wrong:  spec gap, I first had a contradiction that I caught, and next I gave ambiguous feedback where the agent had to guess. From that mistake, I specified visual changes with the layer and numbers so the agent had less to guess. 
+
+### Entry 3 — Grey starts
+Prompt(s):   I prompted zoo to fix a previous design issue I had. I asked it to guaruntee the starting hand has at least one club using a position biased swap in the deal. Everything else was told to stay unchanged. 
+Result:       accepted. It added ensureOpeningClub and one file beyond the prompt, a small package private saem on Deck, which I decided was justified and kept. Test suite green. 
+Verified by: I verified by playing. I originally encountered the problem when I kept hitting openings with no playable cards, because at spawn only clubs work. After doing the math taht around 30% of 4 card deals contain no club, I decided to prompt this fix. 
+Went wrong:  a spec gap in my own design, which I found by playtesting and seeing how the player would feel. After finding the issue, I weighed 3 fixes, a re deal button, closer spawns, and the guarantee, and I chose the third because it changed the least. 
+
+### Entry 4 — Ed sizing
+Prompt(s):   I had 3 rounds of prompts, first I used a pack() pattern and tried to shorten my window to fit Ed without making it resizable. Then I read the Ed discussion and saw someone else with the same issue using linear scaling, which I prompted zoo to implement. Finally, with linear scaling, I had zoo undo my first window shorten to keep my original ratios. 
+Result:      3 accepted diffs. The final state is scale = height/1000 * original constants. window becomes centered and scales correctly. 
+Verified by: running the game in Ed and checking that the window fits everything. I caught the original issue when uploading to Ed and running the game. 
+Went wrong:  scaffold/environment and spec gap. The frame size differ based on the machine, and a spec gap in prompt 2 where I just said to scale it without a reference, so it used the shortened window ratios instead of my intended original. I verfied in Ed and also specifically said the scale afterwards. 

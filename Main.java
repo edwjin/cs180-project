@@ -31,18 +31,13 @@ public class Main {
             // Initialize GamePanel to be a dark green
             GamePanel panel = new GamePanel(Color.decode("#2f7a30"));
 
-            // Size the panel, not the frame. pack() then lets the frame hug the
-            // panel exactly on every platform: no window insets eating content,
-            // and no environment stretching the frame into blank regions.
-            //
-            // Derive the size from the usable screen area (getMaximumWindowBounds
-            // respects taskbars/docks): height = min(900, 95% of available height),
-            // width = height * 8/9 (the original 800:900 ratio).
-            Rectangle avail = GraphicsEnvironment.getLocalGraphicsEnvironment()
+            // Size the panel from the actual usable screen area at launch
+            // (getMaximumWindowBounds respects taskbars/docks). pack() then lets the
+            // frame hug the panel exactly on every platform. The scaling layout
+            // renders correctly at any size, so the game fills whatever screen exists.
+            Rectangle bounds = GraphicsEnvironment.getLocalGraphicsEnvironment()
                     .getMaximumWindowBounds();
-            int height = Math.min(900, (int) Math.round(avail.height * 0.95));
-            int width = (int) Math.round(height * 8.0 / 9.0);
-            panel.setPreferredSize(new Dimension(width, height));
+            panel.setPreferredSize(bounds.getSize());
 
             // Set up the frame parameters and make visible
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -50,8 +45,27 @@ public class Main {
             frame.pack();
             // Center after pack() so the frame's final (sized) dimensions are used.
             frame.setLocationRelativeTo(null);
-            frame.setResizable(false);
+            // Allow resizing: the layout derives everything from the panel's actual
+            // size, so the game scales with the window instead of leaving blank regions.
+            frame.setResizable(true);
             frame.setVisible(true);
+
+            // The VNC screen tracks the viewer, so the desktop size can change while
+            // the game is running. Poll the usable screen once a second and refit the
+            // window only when the SCREEN size itself changes; the scaling layout in
+            // GamePanel renders correctly at any size. We compare against the
+            // last-seen screen size (not the frame size) so a deliberate manual
+            // resize by the user is never overridden -- resizing the frame does not
+            // change the screen, so no refit fires until the environment reshapes.
+            final Dimension[] lastSeenScreen = { bounds.getSize() };
+            new javax.swing.Timer(1000, ev -> {
+                Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                        .getMaximumWindowBounds();
+                if (!screen.getSize().equals(lastSeenScreen[0])) {
+                    lastSeenScreen[0] = screen.getSize();
+                    frame.setSize(screen.getSize());
+                }
+            }).start();
         });
     }
 }
