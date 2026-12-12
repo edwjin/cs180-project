@@ -58,6 +58,11 @@ class GamePanel extends JPanel {
     private SpriteSheet bouncerSheetUp;
     private SpriteSheet bouncerSheetSide;
 
+    // The board pieces sheet (table / spikes / coin tile art), loaded once.
+    // May be null (missing PNG); tile art then falls back to the placeholder
+    // fills and marks.
+    private SpriteSheet boardPieces;
+
     // Per-unit visual pixel positions (doubles) that ease toward each unit's
     // logical tile pixel, so movement slides instead of teleporting.
     private double playerVisualX, playerVisualY;
@@ -194,6 +199,7 @@ class GamePanel extends JPanel {
         bouncerSheetDown = SpriteSheet.load("bouncer_walk_forward.png");
         bouncerSheetUp = SpriteSheet.load("bouncer_walk_back.png");
         bouncerSheetSide = SpriteSheet.load("bouncer_walk_side.png");
+        boardPieces = SpriteSheet.load("board_pieces.png");
 
         // 64ms tick: ease the per-unit visual positions toward their logical
         // tile pixels, then repaint so the slide is visible.
@@ -721,52 +727,33 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Draws a single tile with a simple placeholder design for its type.
-     * Each tile gets a 4px filled border in a darker green than the felt.
+     * Draws a single tile: a green felt base for every type, with the sprite
+     * art layered on top for TABLE, SPIKE, and COIN. Each tile gets a 4px
+     * filled border in a darker green than the felt.
      */
     private void drawTile(Graphics2D g, Board.TileType type, int x, int y, int w, int h) {
-        // Fill background per tile type
-        switch (type) {
-            case FLOOR:
-                g.setColor(Color.decode("#2f7a30"));
-                break;
-            case TABLE:
-                g.setColor(Color.decode("#8b5a2b"));
-                break;
-            case SPIKE:
-                g.setColor(Color.decode("#6e1423"));
-                break;
-            case COIN:
-                g.setColor(Color.decode("#d4af37"));
-                break;
-            default:
-                g.setColor(Color.decode("#2f7a30"));
-        }
+        // Green felt base for every tile type; the sprite art layers on top.
+        g.setColor(Color.decode("#2f7a30"));
         g.fillRect(x, y, w, h);
 
-        // Simple placeholder marks to distinguish non-floor tiles
-        int inset = Math.min(w, h) / 4;
+        // Layer the tile art from the board pieces sheet for TABLE, SPIKE, and
+        // COIN (frames 0, 1, and 2) on top of the green felt base. FLOOR stays
+        // plain; when the sheet is missing nothing further is drawn.
+        int frameIndex;
         switch (type) {
-            case SPIKE:
-                // Triangle spike
-                int[] xs = {x + w / 2, x + inset, x + w - inset};
-                int[] ys = {y + inset, y + h - inset, y + h - inset};
-                g.setColor(Color.WHITE);
-                g.fillPolygon(xs, ys, 3);
-                break;
-            case COIN:
-                // Circle coin
-                g.setColor(Color.decode("#b8860b"));
-                g.fillOval(x + inset, y + inset, w - 2 * inset, h - 2 * inset);
-                break;
-            case TABLE:
-                // Inner rounded rectangle to suggest a table surface
-                g.setColor(Color.decode("#5c3a17"));
-                g.fillRect(x + inset, y + inset, w - 2 * inset, h - 2 * inset);
-                break;
-            default:
-                // FLOOR: leave plain
-                break;
+            case TABLE: frameIndex = 0; break;
+            case SPIKE: frameIndex = 1; break;
+            case COIN:  frameIndex = 2; break;
+            default:    frameIndex = -1; break;
+        }
+        if (boardPieces != null && frameIndex >= 0) {
+            Object oldHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g.drawImage(boardPieces.getFrame(frameIndex), x, y, w, h, null);
+            if (oldHint != null) {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldHint);
+            }
         }
 
         // 4px filled border around the tile, darker green than the felt
