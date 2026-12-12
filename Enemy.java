@@ -622,11 +622,18 @@ class Enemy {
     /*
      * Draws the enemy at the given visual pixel position (the top-left corner
      * of the cell, in doubles so the eased slide position can be used) inside a
-     * cell x cell square. Uses the same walk sheets as the player, picked by
-     * facing with the side sheet mirrored horizontally when facing LEFT,
-     * cycling the 4 frames ONLY while sliding and holding frame 0 at rest,
-     * with a nearest-neighbor hint. When the sheet for the current facing is
-     * null, the enemy keeps its old red-circle vector token.
+     * cell x cell square. The sheet is picked by facing, with the side sheet
+     * mirrored horizontally when facing LEFT, drawn with a nearest-neighbor
+     * hint. Frame selection depends on the enemy type:
+     *
+     *   - Bouncer (two-state 32x64 sheet): frame 1 (dash) while sliding,
+     *     frame 0 (stand) at rest. No cycling — the frame is a pure function
+     *     of the sliding flag.
+     *   - Slinger (player's 4-frame 64x64 sheets): cycles the frames ONLY
+     *     while sliding, holding frame 0 at rest.
+     *
+     * When the sheet for the current facing is null, the enemy keeps its old
+     * red-circle vector token.
      */
     public void draw(Graphics2D g, double x, double y, int cell, boolean sliding) {
         SpriteSheet sheet;
@@ -658,7 +665,15 @@ class Enemy {
             return;
         }
 
-        walkFrame = sliding ? (walkFrame + 1) % SpriteSheet.FRAME_COUNT : 0;
+        int frame;
+        if (type == EnemyType.BOUNCER) {
+            // Two-state bouncer sprite: dash while sliding, stand at rest.
+            frame = sliding ? 1 : 0;
+        } else {
+            // Slinger: 4-frame walk cycle, advancing only while sliding.
+            walkFrame = sliding ? (walkFrame + 1) % sheet.frameCount() : 0;
+            frame = walkFrame;
+        }
 
         Object oldHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
         AffineTransform oldTransform = g.getTransform();
@@ -667,9 +682,9 @@ class Enemy {
         if (mirror) {
             g.translate(cellX + cell, cellY);
             g.scale(-1, 1);
-            g.drawImage(sheet.getFrame(walkFrame), 0, 0, cell, cell, null);
+            g.drawImage(sheet.getFrame(frame), 0, 0, cell, cell, null);
         } else {
-            g.drawImage(sheet.getFrame(walkFrame), cellX, cellY, cell, cell, null);
+            g.drawImage(sheet.getFrame(frame), cellX, cellY, cell, cell, null);
         }
         g.setTransform(oldTransform);
         if (oldHint != null) {

@@ -360,7 +360,7 @@ class Player {
             return;
         }
 
-        walkFrame = sliding ? (walkFrame + 1) % SpriteSheet.FRAME_COUNT : 0;
+        walkFrame = sliding ? (walkFrame + 1) % sheet.frameCount() : 0;
 
         Object oldHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
         AffineTransform oldTransform = g.getTransform();

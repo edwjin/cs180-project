@@ -48,12 +48,15 @@ class GamePanel extends JPanel {
     // ignored (including Enter) for the duration.
     private boolean enemyTurnActive = false;
 
-    // The three shared walk sheets (down / up / side), loaded once in the
-    // constructor. Any may be null (missing PNG); the units then fall back to
-    // their vector tokens.
-    private SpriteSheet sheetDown;
-    private SpriteSheet sheetUp;
-    private SpriteSheet sheetSide;
+    // The six walk sheets (player's three + Bouncer's three), loaded once in
+    // the constructor. Any may be null (missing PNG); the unit then falls back
+    // to its vector token.
+    private SpriteSheet playerSheetDown;
+    private SpriteSheet playerSheetUp;
+    private SpriteSheet playerSheetSide;
+    private SpriteSheet bouncerSheetDown;
+    private SpriteSheet bouncerSheetUp;
+    private SpriteSheet bouncerSheetSide;
 
     // Per-unit visual pixel positions (doubles) that ease toward each unit's
     // logical tile pixel, so movement slides instead of teleporting.
@@ -183,11 +186,14 @@ class GamePanel extends JPanel {
             }
         });
 
-        // Load the three walk sheets once; a missing PNG yields null and the
-        // units fall back to their vector tokens.
-        sheetDown = SpriteSheet.load("walk foward.png");
-        sheetUp = SpriteSheet.load("walk backwards.png");
-        sheetSide = SpriteSheet.load("walk side.png");
+        // Load the six walk sheets once; a missing PNG yields null and the
+        // unit falls back to its vector token.
+        playerSheetDown = SpriteSheet.load("walk_forward.png");
+        playerSheetUp = SpriteSheet.load("walk_backwards.png");
+        playerSheetSide = SpriteSheet.load("walk_side.png");
+        bouncerSheetDown = SpriteSheet.load("bouncer_walk_forward.png");
+        bouncerSheetUp = SpriteSheet.load("bouncer_walk_back.png");
+        bouncerSheetSide = SpriteSheet.load("bouncer_walk_side.png");
 
         // 64ms tick: ease the per-unit visual positions toward their logical
         // tile pixels, then repaint so the slide is visible.
@@ -350,9 +356,15 @@ class GamePanel extends JPanel {
         player = new Player();
         // Mirror the player's spawn (5, 3) across the vertical center row (3): row 1.
         enemy = new Enemy(Enemy.EnemyType.BOUNCER, 1, 3);
-        // Give the fresh units the shared sheets (any may be null -> fallback).
-        player.setSpriteSheets(sheetDown, sheetUp, sheetSide);
-        enemy.setSpriteSheets(sheetDown, sheetUp, sheetSide);
+        // Give each fresh unit its own sheets (any may be null -> fallback).
+        // The Bouncer uses its dedicated two-state sheets; the Slinger (and
+        // any future non-Bouncer enemy) uses the player's 4-frame sheets.
+        player.setSpriteSheets(playerSheetDown, playerSheetUp, playerSheetSide);
+        if (enemy.getType() == Enemy.EnemyType.BOUNCER) {
+            enemy.setSpriteSheets(bouncerSheetDown, bouncerSheetUp, bouncerSheetSide);
+        } else {
+            enemy.setSpriteSheets(playerSheetDown, playerSheetUp, playerSheetSide);
+        }
         deck = new Deck(new Random());
         player.dealInitialHand(deck);
         enemy.dealInitialHand(deck);
