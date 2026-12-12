@@ -40,6 +40,8 @@ class GamePanel extends JPanel {
     private static final int ENEMY_TURN_STAGE_CHARGE = 0;
     private static final int ENEMY_TURN_STAGE_WALK = 1;
     private static final int ENEMY_TURN_STAGE_ATTACK = 2;
+    private static final int ENEMY_TURN_STAGE_SNIPE = 3;
+    private static final int ENEMY_TURN_STAGE_FLEE = 4;
     private Timer enemyTurnTimer;
     private int enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
     // True while the enemy-turn timer is running; all player key input is
@@ -169,11 +171,14 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Starts the enemy's turn as a timed sequence of granular steps: tick 1 is
-     * the whole charge (the 2-tile lunge reads as one dash), then one tick per
-     * walk step, and the final tick is the attack. This mirrors takeTurn's
-     * composition of doCharge/doWalkStep/doAttackIfAdjacent step for step. A
-     * dead enemy skips the timer entirely and hands the turn back at once.
+     * Starts the enemy's turn as a timed sequence of granular steps. For the
+     * Bouncer: tick 1 is the whole charge (the 2-tile lunge reads as one dash),
+     * then one tick per walk step, and the final tick is the attack — mirroring
+     * takeTurn's composition of doCharge/doWalkStep/doAttackIfAdjacent. For the
+     * Slinger: tick 1 is the snipe evaluation, then one tick per flee step —
+     * mirroring takeTurn's composition of doSnipeIfAligned/doFleeStep (the
+     * charge stage is skipped). Same tick delay, same lockout, same finish path.
+     * A dead enemy skips the timer entirely and hands the turn back at once.
      */
     private void startEnemyTurn() {
         if (!enemy.isAlive()) {
@@ -181,7 +186,11 @@ class GamePanel extends JPanel {
             return;
         }
         enemy.refreshActionPoints();
-        enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
+        if (enemy.getType() == Enemy.EnemyType.SLINGER) {
+            enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
+        } else {
+            enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
+        }
         enemyTurnActive = true;
         enemyTurnTimer = new Timer(ENEMY_TURN_TICK_MS, e -> enemyTurnTick());
         enemyTurnTimer.start();
@@ -208,6 +217,21 @@ class GamePanel extends JPanel {
                 enemy.doAttackIfAdjacent(player);
                 checkOutcome();
                 finishEnemyTurn();
+                break;
+            case ENEMY_TURN_STAGE_SNIPE:
+                enemy.doSnipeIfAligned(board, player);
+                checkOutcome();
+                if (phase != GamePhase.Phase.PLAYING) {
+                    finishEnemyTurn();
+                    return;
+                }
+                enemyTurnStage = ENEMY_TURN_STAGE_FLEE;
+                break;
+            case ENEMY_TURN_STAGE_FLEE:
+                if (!enemy.doFleeStep(board, player)) {
+                    checkOutcome();
+                    finishEnemyTurn();
+                }
                 break;
             default:
                 break;
@@ -354,9 +378,10 @@ class GamePanel extends JPanel {
         // Highlight the selected card's zone over the tiles (under the tokens).
         drawZoneHighlight(g2d, gx, gy, cell);
 
-        // Telegraph: highlight the Bouncer's charge path so the player can see
-        // where it will lunge during the player's turn (under the tokens).
-        drawChargeTelegraph(g2d, gx, gy, cell);
+        // Telegraph: highlight the enemy's next-turn action so the player can
+        // see it coming (under the tokens). The Bouncer's charge path and the
+        // Slinger's snipe line (when aligned) both draw in the same amber.
+        drawTelegraph(g2d, gx, gy, cell);
 
         // Draw the player and enemy on top of the board
         player.draw(g2d, gx + player.getCol() * cell, gy + player.getRow() * cell, cell, cell);
@@ -424,16 +449,20 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Highlights the tiles the Bouncer would enter with its charge (the same
-     * chargePath used by takeTurn for execution) so the player sees the lunge
-     * coming during their turn. Nothing is drawn when the enemy is dead or
-     * already adjacent (chargePath is empty then). Read-only: no state changes.
+     * Highlights the enemy's next-turn telegraph in the same amber, branching
+     * by type: the Bouncer's charge path (the same chargePath used by takeTurn
+     * for execution) so the player sees the lunge coming, or the Slinger's
+     * snipe line (the same snipeLine used by doSnipeIfAligned) so the player
+     * sees the shot coming when aligned. Nothing is drawn when the enemy is
+     * dead or the line/path is empty. Read-only: no state changes.
      */
-    private void drawChargeTelegraph(Graphics2D g, int gx, int gy, int cell) {
+    private void drawTelegraph(Graphics2D g, int gx, int gy, int cell) {
         if (!enemy.isAlive()) {
             return;
         }
-        List<int[]> path = enemy.chargePath(board, player.getRow(), player.getCol());
+        List<int[]> path = enemy.getType() == Enemy.EnemyType.SLINGER
+                ? enemy.snipeLine(board, player.getRow(), player.getCol())
+                : enemy.chargePath(board, player.getRow(), player.getCol());
         for (int[] tile : path) {
             g.setColor(CHARGE_TELEGRAPH);
             g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);

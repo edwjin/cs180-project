@@ -191,11 +191,18 @@ class Enemy {
         }
 
         refreshActionPoints();
-        doCharge(board, player);
-        while (doWalkStep(board, player)) {
-            // one tile per step; the loop re-checks AP and adjacency each time
+        if (type == EnemyType.SLINGER) {
+            doSnipeIfAligned(board, player);
+            while (doFleeStep(board, player)) {
+                // one tile per step; the loop re-checks AP each time
+            }
+        } else {
+            doCharge(board, player);
+            while (doWalkStep(board, player)) {
+                // one tile per step; the loop re-checks AP and adjacency each time
+            }
+            doAttackIfAdjacent(player);
         }
-        doAttackIfAdjacent(player);
     }
 
     /*
@@ -262,6 +269,181 @@ class Enemy {
         }
         player.takeDamage(attack);
         actionPoints -= 1;
+        return true;
+    }
+
+    /*
+     * Slinger turn, composed of: refresh, one snipe evaluation
+     * (doSnipeIfAligned), then as many flee steps as fit
+     * (doFleeStep). The net Slinger behavior is:
+     *
+     * Snipe: 1 AP, once per turn. When sharing a row or column with the
+     * player with no table between (tables block line of sight; there is no
+     * range limit), the Slinger deals its preset attack damage to the player.
+     * When not aligned, it does not snipe and spends no AP on it.
+     *
+     * Flee: 1 AP per step while AP remains. Each step moves one tile
+     * maximizing the resulting Manhattan distance from the player (in bounds,
+     * not a table, never the player's tile; row direction wins ties). Spikes
+     * are skipped EXCEPT when every non-spike step ends orthogonally adjacent
+     * to the player (then the best spike step is taken, dealing SPIKE_DAMAGE
+     * — the same charge spike-damage path). Returns false (no AP spent) when
+     * no step strictly increases the distance (cornered = hold).
+     *
+     * GamePanel drives the same granular steps one per animation tick so the
+     * enemy's mutations are visible individually instead of landing in a
+     * single repaint.
+     */
+
+    /*
+     * Pure: computes the tiles of the Slinger's snipe line of sight from its
+     * current position toward the player at (playerRow, playerCol). Non-empty
+     * only when the Slinger shares the player's row or column AND no table
+     * sits between them (tables block line of sight entirely; there is no
+     * range limit). The line runs from the tile just past the Slinger to the
+     * tile just before the player (exclusive of both endpoints — the Slinger's
+     * own tile and the player's tile are not part of the line). Used by
+     * doSnipeIfAligned for execution (non-empty means the snipe fires) and by
+     * GamePanel for the telegraph. Returns an empty list when not aligned or
+     * when a table blocks the line.
+     *
+     * Package-private (not public) so it does not trip EnemyTest's check that
+     * Enemy exposes no public List-returning method. GamePanel and the tests
+     * are in the same package.
+     */
+    List<int[]> snipeLine(Board board, int playerRow, int playerCol) {
+        List<int[]> line = new ArrayList<>();
+        boolean sameRow = this.row == playerRow;
+        boolean sameCol = this.col == playerCol;
+        if (!sameRow && !sameCol) {
+            return line;
+        }
+
+        // Walk from just past this tile toward the player. A table anywhere
+        // between blocks line of sight: return empty (no snipe, no telegraph).
+        int stepR = sameRow ? 0 : ((playerRow > this.row) ? 1 : -1);
+        int stepC = sameRow ? ((playerCol > this.col) ? 1 : -1) : 0;
+        int r = this.row + stepR;
+        int c = this.col + stepC;
+
+        while (r != playerRow || c != playerCol) {
+            if (r < 0 || r >= Board.SIZE || c < 0 || c >= Board.SIZE) {
+                return new ArrayList<>();
+            }
+            if (board.getTile(r, c) == Board.TileType.TABLE) {
+                return new ArrayList<>(); // table blocks line of sight
+            }
+            line.add(new int[] {r, c});
+            r += stepR;
+            c += stepC;
+        }
+        // The loop stops before adding the player's tile (exclusive endpoint).
+        return line;
+    }
+
+    /*
+     * Executes the Slinger's snipe: 1 AP, once per turn. Fires only when the
+     * snipe line is non-empty (aligned with no table between). Damage equals
+     * the Slinger's preset attack. Returns whether the snipe fired.
+     */
+    boolean doSnipeIfAligned(Board board, Player player) {
+        if (actionPoints < 1) {
+            return false;
+        }
+        if (snipeLine(board, player.getRow(), player.getCol()).isEmpty()) {
+            return false;
+        }
+        player.takeDamage(attack);
+        actionPoints -= 1;
+        return true;
+    }
+
+    /*
+     * Executes a single flee step: 1 AP, one tile maximizing the resulting
+     * Manhattan distance from the player (in bounds, not a table, never the
+     * player's tile; row direction wins ties). Spikes are skipped EXCEPT when
+     * every non-spike increasing step ends orthogonally adjacent to the
+     * player (then the best spike step is taken, dealing SPIKE_DAMAGE via the
+     * same charge spike-damage path). Returns false (no AP spent) when out of
+     * AP or when no step strictly increases the distance (cornered = hold).
+     */
+    boolean doFleeStep(Board board, Player player) {
+        if (!isAlive() || actionPoints < 1) {
+            return false;
+        }
+        int current = manhattan(player);
+
+        int[] bestSafe = null;
+        int bestSafeDist = current;
+        int[] bestSpike = null;
+        int bestSpikeDist = current;
+        boolean hasSafeCandidate = false;
+        boolean allSafeEndAdjacent = true;
+
+        // Row directions first (up, down), then column (left, right), so that
+        // "row wins ties" falls out of the strict-greater comparison.
+        int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        for (int[] d : dirs) {
+            int nr = this.row + d[0];
+            int nc = this.col + d[1];
+            if (nr < 0 || nr >= Board.SIZE || nc < 0 || nc >= Board.SIZE) {
+                continue;
+            }
+            if (board.getTile(nr, nc) == Board.TileType.TABLE) {
+                continue;
+            }
+            if (nr == player.getRow() && nc == player.getCol()) {
+                continue; // never the player's tile
+            }
+            int newDist = Math.abs(player.getRow() - nr) + Math.abs(player.getCol() - nc);
+            boolean isSpike = board.getTile(nr, nc) == Board.TileType.SPIKE;
+
+            if (!isSpike) {
+                hasSafeCandidate = true;
+                if (newDist != 1) {
+                    allSafeEndAdjacent = false;
+                }
+                if (newDist > bestSafeDist) {
+                    bestSafeDist = newDist;
+                    bestSafe = new int[] {nr, nc};
+                }
+            } else {
+                if (newDist > bestSpikeDist) {
+                    bestSpikeDist = newDist;
+                    bestSpike = new int[] {nr, nc};
+                }
+            }
+        }
+
+        // No safe candidates at all: the condition "every non-spike step ends
+        // orthogonally adjacent" is vacuously true.
+        if (!hasSafeCandidate) {
+            allSafeEndAdjacent = true;
+        }
+
+        int[] chosen;
+        boolean onSpike;
+        if (bestSafe != null) {
+            // A safe step strictly increases distance: take it.
+            chosen = bestSafe;
+            onSpike = false;
+        } else if (allSafeEndAdjacent && bestSpike != null) {
+            // Every non-spike step ends orthogonally adjacent (or there are
+            // none): take the best spike step that increases distance,
+            // dealing SPIKE_DAMAGE via the same charge spike-damage path.
+            chosen = bestSpike;
+            onSpike = true;
+        } else {
+            // No step strictly increases distance (cornered = hold).
+            return false;
+        }
+
+        this.row = chosen[0];
+        this.col = chosen[1];
+        actionPoints -= 1;
+        if (onSpike) {
+            takeDamage(SPIKE_DAMAGE);
+        }
         return true;
     }
 
