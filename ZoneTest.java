@@ -1,5 +1,5 @@
 /*
- * NEW TEST FILE — tile highlight zone geometry (CardEffects.affectedTiles).
+ * FROZEN TEST FILE — do not edit. Locked in by a previous commit.
  */
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;

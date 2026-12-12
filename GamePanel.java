@@ -20,12 +20,15 @@ import java.util.Random;
 
 class GamePanel extends JPanel {
     // The board grid, the player, and the stage-one enemy; GamePanel only reads and draws them
-    private final Board board;
-    private final Player player;
-    private final Enemy enemy;
+    private Board board;
+    private Player player;
+    private Enemy enemy;
 
     // The shared card deck; the key handler needs access to it.
-    private final Deck deck;
+    private Deck deck;
+
+    // Current game phase; the first terminal state (WON or LOST) sticks.
+    private GamePhase.Phase phase = GamePhase.Phase.PLAYING;
 
     // Index of the currently selected hand card, or -1 when nothing is selected.
     private int selectedIndex = -1;
@@ -95,18 +98,18 @@ class GamePanel extends JPanel {
         setFocusable(true);
         setBackground(color);
 
-        // Initialize the board, player, and the shared deck, then deal hands.
-        board = new Board();
-        player = new Player();
-        // Mirror the player's spawn (5, 3) across the vertical center row (3): row 1.
-        enemy = new Enemy(Enemy.EnemyType.BOUNCER, 1, 3);
-        deck = new Deck(new Random());
-        player.dealInitialHand(deck);
-        enemy.dealInitialHand(deck);
-
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
             public void keyPressed(KeyEvent e) {
+                // R always resets, regardless of phase or lockout.
+                if (e.getKeyCode() == KeyEvent.VK_R) {
+                    reset();
+                    return;
+                }
+                // Terminal phase: all other keys ignored.
+                if (phase != GamePhase.Phase.PLAYING) {
+                    return;
+                }
                 // Player input (all keys, including Enter) is locked out while
                 // the enemy's turn is animating.
                 if (enemyTurnActive) {
@@ -115,15 +118,19 @@ class GamePanel extends JPanel {
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_UP:
                         player.move(board, -1, 0);
+                        checkOutcome();
                         break;
                     case KeyEvent.VK_DOWN:
                         player.move(board, 1, 0);
+                        checkOutcome();
                         break;
                     case KeyEvent.VK_LEFT:
                         player.move(board, 0, -1);
+                        checkOutcome();
                         break;
                     case KeyEvent.VK_RIGHT:
                         player.move(board, 0, 1);
+                        checkOutcome();
                         break;
                     case KeyEvent.VK_ENTER:
                         player.endTurn();
@@ -157,6 +164,8 @@ class GamePanel extends JPanel {
         new Timer(64, e -> {
             repaint();
         }).start();
+
+        reset();
     }
 
     /*
@@ -183,7 +192,8 @@ class GamePanel extends JPanel {
         switch (enemyTurnStage) {
             case ENEMY_TURN_STAGE_CHARGE:
                 enemy.doCharge(board, player);
-                if (!enemy.isAlive()) {
+                checkOutcome();
+                if (phase != GamePhase.Phase.PLAYING) {
                     finishEnemyTurn();
                     return;
                 }
@@ -196,6 +206,7 @@ class GamePanel extends JPanel {
                 break;
             case ENEMY_TURN_STAGE_ATTACK:
                 enemy.doAttackIfAdjacent(player);
+                checkOutcome();
                 finishEnemyTurn();
                 break;
             default:
@@ -204,11 +215,14 @@ class GamePanel extends JPanel {
     }
 
     // Stops the enemy-turn timer, unlocks player input, and runs the existing
-    // startTurn path (a dead enemy or no steps remaining both land here).
+    // startTurn path only when the phase is still PLAYING (a terminal phase
+    // means the game is over and no new turn begins).
     private void finishEnemyTurn() {
         enemyTurnTimer.stop();
         enemyTurnActive = false;
-        player.startTurn(deck);
+        if (phase == GamePhase.Phase.PLAYING) {
+            player.startTurn(deck);
+        }
     }
 
     /*
@@ -244,6 +258,7 @@ class GamePanel extends JPanel {
         }
         CardEffects.playFromHand(player, enemy, board, deck, selectedIndex);
         selectedIndex = -1;
+        checkOutcome();
     }
 
     /*
@@ -259,6 +274,39 @@ class GamePanel extends JPanel {
             return;
         }
         player.cycle(deck, selectedIndex);
+    }
+
+    /*
+     * Re-evaluates the game phase after a damage-dealing mutation. Only writes
+     * when the current phase is still PLAYING — the first terminal state sticks.
+     */
+    private void checkOutcome() {
+        if (phase == GamePhase.Phase.PLAYING) {
+            phase = GamePhase.evaluate(player, enemy);
+        }
+    }
+
+    /*
+     * Rebuilds everything the constructor sets up: new Board, Player, Enemy,
+     * Deck, hands dealt, selection cleared, phase PLAYING, enemy-turn timer
+     * stopped if running, lockout cleared, and a repaint. Called by the
+     * constructor and by the R key.
+     */
+    private void reset() {
+        board = new Board();
+        player = new Player();
+        // Mirror the player's spawn (5, 3) across the vertical center row (3): row 1.
+        enemy = new Enemy(Enemy.EnemyType.BOUNCER, 1, 3);
+        deck = new Deck(new Random());
+        player.dealInitialHand(deck);
+        enemy.dealInitialHand(deck);
+        selectedIndex = -1;
+        phase = GamePhase.Phase.PLAYING;
+        if (enemyTurnActive) {
+            enemyTurnTimer.stop();
+            enemyTurnActive = false;
+        }
+        repaint();
     }
 
     // Method that draws the board, furniture, and cards every time repaint is called
@@ -344,6 +392,11 @@ class GamePanel extends JPanel {
         // --- Bottom strip: hand cards centered, draw pile on the right ---
         drawHand(g2d, w, h);
         drawDrawPile(g2d, w, h);
+
+        // --- Terminal-phase overlay ---
+        if (phase != GamePhase.Phase.PLAYING) {
+            drawEndOverlay(g2d, w, h);
+        }
     }
 
     /*
@@ -385,6 +438,26 @@ class GamePanel extends JPanel {
             g.setColor(CHARGE_TELEGRAPH);
             g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
         }
+    }
+
+    /*
+     * Draws a full-screen translucent dark plate with big centered text for the
+     * terminal game phase. Reuses the light-gold text color and the scale factor.
+     */
+    private void drawEndOverlay(Graphics2D g, int w, int h) {
+        g.setColor(new Color(0, 0, 0, 160));
+        g.fillRect(0, 0, w, h);
+
+        String text = (phase == GamePhase.Phase.WON)
+                ? "STAGE CLEARED - press R"
+                : "YOU BUST - press R";
+
+        g.setColor(Color.decode("#ffe9b3"));
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (48 * scale))));
+        FontMetrics fm = g.getFontMetrics();
+        int x = (w - fm.stringWidth(text)) / 2;
+        int y = (h + fm.getAscent()) / 2;
+        g.drawString(text, x, y);
     }
 
     /*
