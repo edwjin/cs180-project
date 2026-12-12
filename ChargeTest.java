@@ -8,11 +8,12 @@ import org.junit.jupiter.api.Test;
 /**
  * ChargeTest class
  * Behavior tests for the Bouncer's per-turn AP economy (3 AP refreshed at the
- * start of its turn) and its two-phase movement: a 1-AP charge of up to 2
- * straight tiles along the farthest axis (larger gap; row wins ties) that
- * stops before tables/edges, never enters the player's tile, halts when
- * adjacent, and crosses spikes for 3 damage each with no stun and no AP loss;
- * followed by 1-AP-per-tile greedy walking that avoids spikes and stops when
+ * start of its turn) and its two-phase movement: a 1-AP charge of 2 straight
+ * tiles along the farthest axis (larger gap; row wins ties) that halts before
+ * tables, the board edge, and the player's tile (impassable, like a table, no
+ * impact damage) and crosses spikes for 3 damage each with no stun and no AP
+ * loss; there is no adjacency stop, so the charge always attempts both tiles.
+ * Followed by 1-AP-per-tile greedy walking that avoids spikes and stops when
  * adjacent; and a 1-AP attack when adjacent at the end of the phases. The
  * charge is computed by the pure Enemy.chargePath method, which is also what
  * GamePanel uses to draw the telegraph during the player's turn. All tests run
@@ -92,12 +93,13 @@ class ChargeTest {
         assertEquals(2, enemy.getActionPoints());
     }
 
-    // --- Charge: stops when adjacent, never enters the player's tile ---
+    // --- Charge: halts at the player's tile, never enters it ---
 
-    // With the player two tiles down the same column, the charge enters only
-    // the first tile (landing adjacent) and never the player's tile.
+    // With the player two tiles down the same column, the charge attempts both
+    // tiles but the second is the player's tile (impassable, like a table), so
+    // it enters only the first (landing adjacent) and never the player's tile.
     @Test
-    void chargeStopsWhenAdjacentAndNeverEntersPlayerTile() {
+    void chargeHaltsAtPlayerTileWhenItWouldEnterIt() {
         Board board = new Board();
         Player player = new Player(2, 3);
         Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 3);
@@ -115,6 +117,41 @@ class ChargeTest {
         assertEquals(15, player.getHealth());
         // 3 - 1 charge - 1 attack = 1 AP left.
         assertEquals(1, enemy.getActionPoints());
+    }
+
+    // --- Charge: no adjacency stop; a 2-tile lunge can overshoot the player's row ---
+
+    // PIN NEW (no adjacency stop): the charge always attempts both tiles along
+    // the farthest axis; there is no "stop when adjacent" condition. From the
+    // diagonal start (0,0) toward the player at (1,1), the row axis is chosen
+    // (tie: row wins) and the charge enters (1,0) then continues to (2,0) —
+    // overshooting the player's row — because nothing stops it at adjacency.
+    // (The player's tile (1,1) is off the row-axis line, so it never halts the
+    // charge here.) Under the old "stop when adjacent" rule this path would
+    // have been just [(1,0)].
+    @Test
+    void chargeHasNoAdjacencyStopAndOvershootsPlayersRow() {
+        Board board = new Board();
+        Player player = new Player(1, 1);
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 0);
+
+        List<int[]> path = enemy.chargePath(board, player.getRow(), player.getCol());
+        // Two tiles on the row axis; it does not stop at (1,0) even though that
+        // is adjacent to the player at (1,1).
+        assertEquals(2, path.size());
+        assertEquals(1, path.get(0)[0]);
+        assertEquals(0, path.get(0)[1]);
+        assertEquals(2, path.get(1)[0]);
+        assertEquals(0, path.get(1)[1]);
+
+        enemy.takeTurn(board, player);
+
+        // Charge to (2,0) [1 AP]; walk one step to (1,0) [1 AP] leaving it
+        // adjacent, then attack [1 AP]. All 3 AP spent, 5 damage.
+        assertEquals(1, enemy.getRow());
+        assertEquals(0, enemy.getCol());
+        assertEquals(0, enemy.getActionPoints());
+        assertEquals(15, player.getHealth());
     }
 
     // --- Charge: skipped when already adjacent ---

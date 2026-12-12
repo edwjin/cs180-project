@@ -6,8 +6,9 @@ import org.junit.jupiter.api.Test;
  * BouncerAITest class
  * Behavior tests for the Bouncer's takeTurn AI, run each time the player ends
  * their turn (GamePanel's Enter path calls enemy.takeTurn between endTurn and
- * startTurn). The turn now runs a 3-AP economy: a 1-AP charge of up to 2
- * straight tiles along the farthest axis (row wins ties), then 1-AP walk steps
+ * startTurn). The turn now runs a 3-AP economy: a 1-AP charge of 2 straight
+ * tiles along the farthest axis (row wins ties; the player's tile is
+ * impassable and halts it, with no adjacency stop), then 1-AP walk steps
  * (larger-gap axis, row wins ties, spikes avoided), then a 1-AP attack when
  * adjacent. Covers: the Bouncer closes Manhattan distance by several tiles in
  * one turn (charge + walk); orthogonally adjacent it attacks for its preset

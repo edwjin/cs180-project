@@ -165,13 +165,15 @@ class Enemy {
      * charge (doCharge), as many walk steps as fit (doWalkStep), then the
      * attack evaluation (doAttackIfAdjacent). The net behavior is unchanged:
      *
-     * Charge: 1 AP, first action of the turn. A straight line of up to 2 tiles
-     * along the farthest axis (larger gap; row wins ties) toward the player,
-     * stopping before a table or the board edge and stopping when adjacent
-     * (it never enters the player's tile). Spikes are NOT avoided: each spike
-     * tile the charge enters deals SPIKE_DAMAGE to the Bouncer, with no stun
-     * and no AP loss. When already adjacent at turn start, or when the first
-     * tile of the charge is illegal, the charge is skipped (no AP spent).
+     * Charge: 1 AP, first action of the turn. A straight line of 2 tiles along
+     * the farthest axis (larger gap; row wins ties) toward the player, halting
+     * before a table, the board edge, or the player's tile (impassable, like a
+     * table — no impact damage). Spikes are NOT avoided: each spike tile the
+     * charge enters deals SPIKE_DAMAGE to the Bouncer, with no stun and no AP
+     * loss. There is no adjacency stop: the charge always attempts both tiles
+     * unless halted by a table, the edge, or the player's tile. When already
+     * adjacent (or out of AP) the path is naturally empty and the charge
+     * skips itself (no AP spent).
      *
      * Walk: 1 AP per tile while AP remains, greedy larger-gap axis policy
      * (row wins ties), avoiding spikes, stopping as soon as the Bouncer is
@@ -197,12 +199,15 @@ class Enemy {
     }
 
     /*
-     * Executes the Bouncer's charge: 1 AP, up to 2 straight tiles along the
+     * Executes the Bouncer's charge: 1 AP, a straight line of 2 tiles along the
      * farthest axis toward the player (the exact path chargePath computes).
-     * Skipped (empty list returned, no AP spent) when already adjacent, out
-     * of AP, or the first tile of the charge is illegal. Each spike tile
-     * entered deals SPIKE_DAMAGE (no stun, no AP loss); all path tiles are
-     * entered even if the charge kills the Bouncer. Returns the tiles
+     * The charge skips itself (empty list returned, no AP spent) when out of
+     * AP or when the path is empty — which is the natural outcome when already
+     * adjacent (the farthest axis points through the player's impassable tile,
+     * so the first tile is blocked) or when the first tile is a table/edge.
+     * There is no special-case adjacency check here; chargePath decides. Each
+     * spike tile entered deals SPIKE_DAMAGE (no stun, no AP loss); all path
+     * tiles are entered even if the charge kills the Bouncer. Returns the tiles
      * actually entered (empty list when skipped).
      *
      * Package-private (not public) so it does not trip EnemyTest's check that
@@ -210,7 +215,7 @@ class Enemy {
      * hidden). GamePanel and the tests are in the same package.
      */
     List<int[]> doCharge(Board board, Player player) {
-        if (manhattan(player) <= 1 || actionPoints < 1) {
+        if (actionPoints < 1) {
             return new ArrayList<>();
         }
         List<int[]> charge = chargePath(board, player.getRow(), player.getCol());
@@ -317,14 +322,17 @@ class Enemy {
    }
 
    /*
-    * Pure: computes the tiles (up to 2) the Bouncer's charge would enter,
-    * starting from its current position, toward the player at (playerRow,
-    * playerCol). The charge is a straight line along the farthest axis (larger
-    * gap; row wins ties). It stops before a table or the board edge, and stops
-    * when adjacent (it never enters the player's tile). Spikes are NOT a stop:
-    * a spike tile is entered and reported (execution then deals SPIKE_DAMAGE).
-    * An empty list means the charge is skipped (already adjacent or no legal
-    * tile). Used by takeTurn for execution and by GamePanel for the telegraph.
+    * Pure: computes the tiles (always attempting 2) the Bouncer's charge would
+    * enter, starting from its current position, toward the player at
+    * (playerRow, playerCol). The charge is a straight line along the farthest
+    * axis (larger gap; row wins ties). It halts before a table, the board
+    * edge, or the player's tile (the player's tile is impassable, like a table,
+    * and deals no impact damage). Spikes are NOT a stop: a spike tile is
+    * entered and reported (execution then deals SPIKE_DAMAGE). There is no
+    * adjacency stop and no special-case adjacency check — when already adjacent
+    * the farthest axis points through the player's tile, so the first tile is
+    * blocked and the path is naturally empty (the charge skips itself). Used
+    * by takeTurn for execution and by GamePanel for the telegraph.
     */
    // Package-private (not public) so it does not trip EnemyTest's check that
    // Enemy exposes no public List-returning method (hand contents stay hidden).
@@ -335,11 +343,6 @@ class Enemy {
        int dCol = playerCol - this.col;
        int absDRow = Math.abs(dRow);
        int absDCol = Math.abs(dCol);
-
-       // Already adjacent (or on the player's tile): no charge.
-       if (absDRow + absDCol <= 1) {
-           return path;
-       }
 
        boolean useRow = absDRow >= absDCol; // larger gap; row wins ties
        int stepR = (dRow > 0) ? 1 : ((dRow < 0) ? -1 : 0);
@@ -353,20 +356,19 @@ class Enemy {
            } else {
                c += stepC;
            }
-           // Stop before a table or the board edge (no table damage).
+           // Halt before a table or the board edge (no table damage).
            if (r < 0 || r >= Board.SIZE || c < 0 || c >= Board.SIZE
                    || board.getTile(r, c) == Board.TileType.TABLE) {
                break;
            }
-           // Never enter the player's tile.
+           // The player's tile is impassable, like a table: never entered,
+           // no impact damage.
            if (r == playerRow && c == playerCol) {
                break;
            }
            path.add(new int[] {r, c});
-           // Stop when adjacent after this tile.
-           if (Math.abs(playerRow - r) + Math.abs(playerCol - c) <= 1) {
-               break;
-           }
+           // No adjacency stop: the charge always attempts both tiles unless
+           // halted by a table, the board edge, or the player's tile.
        }
        return path;
    }
