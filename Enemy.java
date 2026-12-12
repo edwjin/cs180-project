@@ -1,4 +1,5 @@
 import java.awt.*;
+import java.awt.geom.AffineTransform;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -55,6 +56,22 @@ class Enemy {
     private int row;
     private int col;
 
+    // Which way the enemy is facing (mirrors Player.Facing). Updated from the
+    // direction of each movement so the walk sprite matches the motion.
+    public enum Facing { UP, DOWN, LEFT, RIGHT }
+
+    private Facing facing = Facing.DOWN;
+
+    // The three walk sheets (down / up / side), shared with the player's
+    // assets and set once by GamePanel. Any may be null; a null sheet for the
+    // current facing keeps the old red-circle vector token.
+    private SpriteSheet sheetDown;
+    private SpriteSheet sheetUp;
+    private SpriteSheet sheetSide;
+
+    // Current walk-cycle frame; advances only while the unit is sliding.
+    private int walkFrame = 0;
+
     // Current health, clamped to [0, type max]
     private int health;
 
@@ -92,6 +109,35 @@ class Enemy {
 
     public int getCol() {
         return col;
+    }
+
+    // The direction the enemy is currently facing.
+    public Facing getFacing() {
+        return facing;
+    }
+
+    /*
+     * Sets the three walk sheets once (shared with the player's assets).
+     * GamePanel calls this after loading the PNGs. Any argument may be null;
+     * a null sheet for the current facing keeps the drawn vector token.
+     */
+    void setSpriteSheets(SpriteSheet down, SpriteSheet up, SpriteSheet side) {
+        this.sheetDown = down;
+        this.sheetUp = up;
+        this.sheetSide = side;
+    }
+
+    // Sets the facing from a movement delta, the way Player.setFacingFromDelta does.
+    private void setFacingFromDelta(int dRow, int dCol) {
+        if (dRow < 0) {
+            facing = Facing.UP;
+        } else if (dRow > 0) {
+            facing = Facing.DOWN;
+        } else if (dCol < 0) {
+            facing = Facing.LEFT;
+        } else if (dCol > 0) {
+            facing = Facing.RIGHT;
+        }
     }
 
     public int getHealth() {
@@ -151,6 +197,7 @@ class Enemy {
      * No action point cost yet. Bounds and walkability checks are delegated to Board.
      */
     public void move(Board board, int dRow, int dCol) {
+        setFacingFromDelta(dRow, dCol);
         int newRow = row + dRow;
         int newCol = col + dCol;
         if (board.isWalkable(newRow, newCol)) {
@@ -229,6 +276,7 @@ class Enemy {
         if (!charge.isEmpty()) {
             actionPoints -= 1;
             for (int[] tile : charge) {
+                setFacingFromDelta(tile[0] - this.row, tile[1] - this.col);
                 this.row = tile[0];
                 this.col = tile[1];
                 if (board.getTile(this.row, this.col) == Board.TileType.SPIKE) {
@@ -253,6 +301,7 @@ class Enemy {
         if (step == null) {
             return false;
         }
+        setFacingFromDelta(step[0] - this.row, step[1] - this.col);
         this.row = step[0];
         this.col = step[1];
         actionPoints -= 1;
@@ -438,6 +487,7 @@ class Enemy {
             return false;
         }
 
+        setFacingFromDelta(chosen[0] - this.row, chosen[1] - this.col);
         this.row = chosen[0];
         this.col = chosen[1];
         actionPoints -= 1;
@@ -569,13 +619,74 @@ class Enemy {
         return tile != Board.TileType.TABLE && tile != Board.TileType.SPIKE;
     }
 
-    // Draws the enemy as a red circle centered within the given cell rectangle
-    public void draw(Graphics2D g, int cellX, int cellY, int cellW, int cellH) {
+    /*
+     * Draws the enemy at the given visual pixel position (the top-left corner
+     * of the cell, in doubles so the eased slide position can be used) inside a
+     * cell x cell square. Uses the same walk sheets as the player, picked by
+     * facing with the side sheet mirrored horizontally when facing LEFT,
+     * cycling the 4 frames ONLY while sliding and holding frame 0 at rest,
+     * with a nearest-neighbor hint. When the sheet for the current facing is
+     * null, the enemy keeps its old red-circle vector token.
+     */
+    public void draw(Graphics2D g, double x, double y, int cell, boolean sliding) {
+        SpriteSheet sheet;
+        boolean mirror;
+        switch (facing) {
+            case UP:
+                sheet = sheetUp;
+                mirror = false;
+                break;
+            case LEFT:
+                sheet = sheetSide;
+                mirror = true;
+                break;
+            case RIGHT:
+                sheet = sheetSide;
+                mirror = false;
+                break;
+            case DOWN:
+            default:
+                sheet = sheetDown;
+                mirror = false;
+                break;
+        }
+
+        int cellX = (int) Math.round(x);
+        int cellY = (int) Math.round(y);
+        if (sheet == null) {
+            drawToken(g, cellX, cellY, cell);
+            return;
+        }
+
+        walkFrame = sliding ? (walkFrame + 1) % SpriteSheet.FRAME_COUNT : 0;
+
+        Object oldHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        AffineTransform oldTransform = g.getTransform();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        if (mirror) {
+            g.translate(cellX + cell, cellY);
+            g.scale(-1, 1);
+            g.drawImage(sheet.getFrame(walkFrame), 0, 0, cell, cell, null);
+        } else {
+            g.drawImage(sheet.getFrame(walkFrame), cellX, cellY, cell, cell, null);
+        }
+        g.setTransform(oldTransform);
+        if (oldHint != null) {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldHint);
+        }
+    }
+
+    /*
+     * The old vector fallback: a red circle centered within the given cell
+     * square, kept until the enemy's sheets exist.
+     */
+    private void drawToken(Graphics2D g, int cellX, int cellY, int cell) {
         // Inset the circle so it fits comfortably inside the square
-        int inset = Math.max(cellW, cellH) / 6;
-        int size = Math.min(cellW, cellH) - 2 * inset;
-        int cx = cellX + (cellW - size) / 2;
-        int cy = cellY + (cellH - size) / 2;
+        int inset = cell / 6;
+        int size = cell - 2 * inset;
+        int cx = cellX + (cell - size) / 2;
+        int cy = cellY + (cell - size) / 2;
 
         g.setColor(Color.RED);
         g.fillOval(cx, cy, size, size);

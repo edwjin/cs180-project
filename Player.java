@@ -1,4 +1,5 @@
 import java.awt.*;
+import java.awt.geom.AffineTransform;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,6 +29,23 @@ class Player {
     // 0-indexed board position (changes as the player moves)
     private int row;
     private int col;
+
+    // Which way the player is facing. Set at the TOP of move() from the
+    // direction arguments so even a blocked move updates the facing.
+    public enum Facing { UP, DOWN, LEFT, RIGHT }
+
+    private Facing facing = Facing.DOWN;
+
+    // The three walk sheets (down / up / side), set once by GamePanel after it
+    // loads them. Any may be null (missing PNG); when the sheet for the
+    // current facing is null, draw falls back to the old vector token.
+    private SpriteSheet sheetDown;
+    private SpriteSheet sheetUp;
+    private SpriteSheet sheetSide;
+
+    // Current walk-cycle frame; advances only while the unit is sliding,
+    // holds 0 at rest.
+    private int walkFrame = 0;
 
     // Remaining action points this turn
     private int actionPoints;
@@ -79,6 +97,38 @@ class Player {
 
     public int getCol() {
         return col;
+    }
+
+    // The direction the player is currently facing (default DOWN).
+    public Facing getFacing() {
+        return facing;
+    }
+
+    /*
+     * Sets the three walk sheets once. GamePanel calls this after loading the
+     * PNGs (and again on each reset for the fresh player). Any argument may be
+     * null; a null sheet for the current facing selects the vector fallback.
+     */
+    void setSpriteSheets(SpriteSheet down, SpriteSheet up, SpriteSheet side) {
+        this.sheetDown = down;
+        this.sheetUp = up;
+        this.sheetSide = side;
+    }
+
+    /*
+     * Maps a one-tile move delta to the facing it implies. (0, 0) — never
+     * produced by the key handler — leaves the facing unchanged.
+     */
+    private void setFacingFromDelta(int dRow, int dCol) {
+        if (dRow < 0) {
+            facing = Facing.UP;
+        } else if (dRow > 0) {
+            facing = Facing.DOWN;
+        } else if (dCol < 0) {
+            facing = Facing.LEFT;
+        } else if (dCol > 0) {
+            facing = Facing.RIGHT;
+        }
     }
 
     public int getActionPoints() {
@@ -219,6 +269,9 @@ class Player {
      * point. Bounds and walkability checks are delegated to Board.
      */
     public void move(Board board, int dRow, int dCol) {
+        // Set at the TOP from the direction arguments: even a move that is
+        // then blocked (no AP, table, or board edge) updates the facing.
+        setFacingFromDelta(dRow, dCol);
         if (actionPoints <= 0) {
             return;
         }
@@ -268,13 +321,74 @@ class Player {
         }
     }
 
-    // Draws the player as a plain circle centered within the given cell rectangle
-    public void draw(Graphics2D g, int cellX, int cellY, int cellW, int cellH) {
+    /*
+     * Draws the player at the given visual pixel position (the top-left corner
+     * of the cell, in doubles so the eased slide position can be used) inside
+     * a cell x cell square. Picks the sheet by facing — the side sheet is
+     * mirrored horizontally when facing LEFT — cycles the 4 frames ONLY while
+     * sliding, and holds frame 0 at rest. A nearest-neighbor interpolation
+     * hint keeps the scaled sprite crisp. When the sheet for the current
+     * facing is null, falls back to the old vector circle token.
+     */
+    public void draw(Graphics2D g, double x, double y, int cell, boolean sliding) {
+        SpriteSheet sheet;
+        boolean mirror;
+        switch (facing) {
+            case UP:
+                sheet = sheetUp;
+                mirror = false;
+                break;
+            case LEFT:
+                sheet = sheetSide;
+                mirror = true;
+                break;
+            case RIGHT:
+                sheet = sheetSide;
+                mirror = false;
+                break;
+            case DOWN:
+            default:
+                sheet = sheetDown;
+                mirror = false;
+                break;
+        }
+
+        int cellX = (int) Math.round(x);
+        int cellY = (int) Math.round(y);
+        if (sheet == null) {
+            drawToken(g, cellX, cellY, cell);
+            return;
+        }
+
+        walkFrame = sliding ? (walkFrame + 1) % SpriteSheet.FRAME_COUNT : 0;
+
+        Object oldHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        AffineTransform oldTransform = g.getTransform();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        if (mirror) {
+            g.translate(cellX + cell, cellY);
+            g.scale(-1, 1);
+            g.drawImage(sheet.getFrame(walkFrame), 0, 0, cell, cell, null);
+        } else {
+            g.drawImage(sheet.getFrame(walkFrame), cellX, cellY, cell, cell, null);
+        }
+        g.setTransform(oldTransform);
+        if (oldHint != null) {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldHint);
+        }
+    }
+
+    /*
+     * The old vector fallback: a plain circle centered within the given cell
+     * square, drawn when the sprite sheet for the current facing is null.
+     */
+    private void drawToken(Graphics2D g, int cellX, int cellY, int cell) {
         // Inset the circle so it fits comfortably inside the square
-        int inset = Math.max(cellW, cellH) / 6;
-        int size = Math.min(cellW, cellH) - 2 * inset;
-        int cx = cellX + (cellW - size) / 2;
-        int cy = cellY + (cellH - size) / 2;
+        int inset = cell / 6;
+        int size = cell - 2 * inset;
+        int cx = cellX + (cell - size) / 2;
+        int cy = cellY + (cell - size) / 2;
 
         g.setColor(Color.WHITE);
         g.fillOval(cx, cy, size, size);

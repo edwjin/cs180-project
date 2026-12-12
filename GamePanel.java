@@ -48,6 +48,27 @@ class GamePanel extends JPanel {
     // ignored (including Enter) for the duration.
     private boolean enemyTurnActive = false;
 
+    // The three shared walk sheets (down / up / side), loaded once in the
+    // constructor. Any may be null (missing PNG); the units then fall back to
+    // their vector tokens.
+    private SpriteSheet sheetDown;
+    private SpriteSheet sheetUp;
+    private SpriteSheet sheetSide;
+
+    // Per-unit visual pixel positions (doubles) that ease toward each unit's
+    // logical tile pixel, so movement slides instead of teleporting.
+    private double playerVisualX, playerVisualY;
+    private double enemyVisualX, enemyVisualY;
+    // True right after a reset() until the next paint snaps the visuals to spawn.
+    private boolean visualsNeedSnap = true;
+    // Last computed board layout, cached so the 64ms tick can ease the visual
+    // positions toward logical tile pixels between paints.
+    private int lastGx, lastGy, lastCell;
+    // Ease-out: the fraction of the remaining gap closed per 64ms tick. 0.6
+    // settles a one-tile move in ~7 ticks (~450ms) so the walk cycle reads.
+    private static final double VISUAL_EASE = 0.6;
+    private static final double VISUAL_SNAP_EPS = 0.5;
+
     // Layout constants for the surrounding table furniture. The strip height and
     // card dimensions are derived from the panel size in paintComponent (stored in
     // the instance fields below) so the layout scales linearly with the window.
@@ -162,8 +183,16 @@ class GamePanel extends JPanel {
             }
         });
 
-        // Sets a basic time that calls repaint on a set interval
+        // Load the three walk sheets once; a missing PNG yields null and the
+        // units fall back to their vector tokens.
+        sheetDown = SpriteSheet.load("walk foward.png");
+        sheetUp = SpriteSheet.load("walk backwards.png");
+        sheetSide = SpriteSheet.load("walk side.png");
+
+        // 64ms tick: ease the per-unit visual positions toward their logical
+        // tile pixels, then repaint so the slide is visible.
         new Timer(64, e -> {
+            easeVisuals();
             repaint();
         }).start();
 
@@ -321,16 +350,56 @@ class GamePanel extends JPanel {
         player = new Player();
         // Mirror the player's spawn (5, 3) across the vertical center row (3): row 1.
         enemy = new Enemy(Enemy.EnemyType.BOUNCER, 1, 3);
+        // Give the fresh units the shared sheets (any may be null -> fallback).
+        player.setSpriteSheets(sheetDown, sheetUp, sheetSide);
+        enemy.setSpriteSheets(sheetDown, sheetUp, sheetSide);
         deck = new Deck(new Random());
         player.dealInitialHand(deck);
         enemy.dealInitialHand(deck);
         selectedIndex = -1;
         phase = GamePhase.Phase.PLAYING;
+        // Snap the eased visual positions to spawn on the next paint.
+        visualsNeedSnap = true;
         if (enemyTurnActive) {
             enemyTurnTimer.stop();
             enemyTurnActive = false;
         }
         repaint();
+    }
+
+    /*
+     * Advances each unit's visual pixel position toward its logical tile pixel
+     * by a fixed fraction of the remaining gap (ease-out), snapping when close.
+     * Runs on the 64ms tick. Skipped until the layout is cached (lastCell > 0)
+     * and until a pending post-reset snap has been applied by a paint.
+     */
+    private void easeVisuals() {
+        if (visualsNeedSnap || lastCell <= 0) {
+            return;
+        }
+        double ptx = lastGx + player.getCol() * lastCell;
+        double pty = lastGy + player.getRow() * lastCell;
+        playerVisualX = easeStep(playerVisualX, ptx);
+        playerVisualY = easeStep(playerVisualY, pty);
+        if (enemy.isAlive()) {
+            double etx = lastGx + enemy.getCol() * lastCell;
+            double ety = lastGy + enemy.getRow() * lastCell;
+            enemyVisualX = easeStep(enemyVisualX, etx);
+            enemyVisualY = easeStep(enemyVisualY, ety);
+        }
+    }
+
+    // Closes VISUAL_EASE of the gap between current and target, snapping to the
+    // target once within VISUAL_SNAP_EPS pixels.
+    private static double easeStep(double current, double target) {
+        double next = current + (target - current) * VISUAL_EASE;
+        return (Math.abs(target - next) < VISUAL_SNAP_EPS) ? target : next;
+    }
+
+    // True while a unit's visual position is still more than a snap epsilon away
+    // from its logical tile — i.e., the unit is mid-slide (walk frames cycle).
+    private static boolean isSliding(double vx, double vy, double tx, double ty) {
+        return Math.abs(tx - vx) >= VISUAL_SNAP_EPS || Math.abs(ty - vy) >= VISUAL_SNAP_EPS;
     }
 
     // Method that draws the board, furniture, and cards every time repaint is called
@@ -368,6 +437,20 @@ class GamePanel extends JPanel {
         int gx = boardX + (boardW - gridW) / 2;
         int gy = boardY + (boardH - gridH) / 2;
 
+        // Cache the layout so the 64ms tick can ease the visual positions, and
+        // snap the eased visual positions to the current logical tiles after a
+        // reset (or on the very first paint) so units start exactly at spawn.
+        lastGx = gx;
+        lastGy = gy;
+        lastCell = cell;
+        if (visualsNeedSnap) {
+            playerVisualX = gx + player.getCol() * cell;
+            playerVisualY = gy + player.getRow() * cell;
+            enemyVisualX = gx + enemy.getCol() * cell;
+            enemyVisualY = gy + enemy.getRow() * cell;
+            visualsNeedSnap = false;
+        }
+
         // Draw each tile; the tile border acts as the grid line
         for (int row = 0; row < Board.SIZE; row++) {
             for (int col = 0; col < Board.SIZE; col++) {
@@ -383,10 +466,17 @@ class GamePanel extends JPanel {
         // Slinger's snipe line (when aligned) both draw in the same amber.
         drawTelegraph(g2d, gx, gy, cell);
 
-        // Draw the player and enemy on top of the board
-        player.draw(g2d, gx + player.getCol() * cell, gy + player.getRow() * cell, cell, cell);
+        // Draw the player and enemy on top of the board, AT their eased visual
+        // positions; the walk frames cycle only while a unit is still sliding.
+        double ptx = gx + player.getCol() * cell;
+        double pty = gy + player.getRow() * cell;
+        player.draw(g2d, playerVisualX, playerVisualY, cell,
+                isSliding(playerVisualX, playerVisualY, ptx, pty));
         if (enemy.isAlive()) {
-            enemy.draw(g2d, gx + enemy.getCol() * cell, gy + enemy.getRow() * cell, cell, cell);
+            double etx = gx + enemy.getCol() * cell;
+            double ety = gy + enemy.getRow() * cell;
+            enemy.draw(g2d, enemyVisualX, enemyVisualY, cell,
+                    isSliding(enemyVisualX, enemyVisualY, etx, ety));
         }
 
         // Thick dark-green border framing just the outside edge of the whole 7x7
