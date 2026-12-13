@@ -37,6 +37,15 @@ class GamePanel extends JPanel {
     // run's coins across stages and resets to 0 when a run restarts.
     private int runCoins = 0;
 
+    // The run-scoped shop: it accumulates the perks the player has purchased
+    // across the whole run, so owned perks keep applying on every new stage.
+    // A fresh run (final-stage win or loss) resets it.
+    private Shop shop = new Shop();
+
+    // True while the between-stage shop screen is showing; in that state only
+    // the 1-4 (buy) and ENTER (take the next table) keys are live.
+    private boolean inShop = false;
+
     // Index of the currently selected hand card, or -1 when nothing is selected.
     private int selectedIndex = -1;
 
@@ -139,6 +148,26 @@ class GamePanel extends JPanel {
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
             public void keyPressed(KeyEvent e) {
+                // Shop screen: only 1-4 (buy the perk at that index) and ENTER
+                // (take the next table) are live; everything else — including R
+                // and the grader skip — is ignored while the shop is showing.
+                if (inShop) {
+                    switch (e.getKeyCode()) {
+                        case KeyEvent.VK_1:
+                        case KeyEvent.VK_2:
+                        case KeyEvent.VK_3:
+                        case KeyEvent.VK_4:
+                            handleShopBuy(e.getKeyCode() - KeyEvent.VK_1);
+                            break;
+                        case KeyEvent.VK_ENTER:
+                            inShop = false;
+                            startStage(currentStage);
+                            break;
+                        default:
+                            break;
+                    }
+                    return;
+                }
                 // R advances/restarts the run, regardless of phase or lockout.
                 if (e.getKeyCode() == KeyEvent.VK_R) {
                     handleResetKey();
@@ -353,6 +382,28 @@ class GamePanel extends JPanel {
     }
 
     /*
+     * Attempts to buy the shop perk at the given 0-3 index with the current
+     * (won-stage) player. shop.buy throws IllegalStateException when the perk
+     * is already owned or unaffordable; that case is simply ignored. On a
+     * successful buy the run's carried coin balance is re-synced to the
+     * player's remaining balance so the next stage's fresh player is seeded
+     * with what is actually left.
+     */
+    private void handleShopBuy(int index) {
+        List<Perk> perks = shop.getPerks();
+        if (index < 0 || index >= perks.size()) {
+            return;
+        }
+        try {
+            shop.buy(player, perks.get(index));
+            runCoins = player.getCoins();
+        } catch (IllegalStateException ignored) {
+            // Cannot buy (already owned or unaffordable): do nothing.
+        }
+        repaint();
+    }
+
+    /*
      * Cycles the currently selected hand card for one action point. This is a
      * no-op when nothing is selected or when the selection is out of range. At
      * zero action points Player.cycle does nothing, so the selected slot stays
@@ -391,6 +442,13 @@ class GamePanel extends JPanel {
         board = new Board(StagePlan.layoutFor(stage));
         player = new Player(StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL);
         player.addCoins(runCoins);
+        // Re-apply every perk owned in the run's shop so purchased perks keep
+        // working on the fresh player (persistence across stages).
+        for (Perk perk : Perk.values()) {
+            if (shop.isPurchased(perk)) {
+                player.applyPerk(perk);
+            }
+        }
         enemy = new Enemy(StagePlan.enemyTypeFor(stage),
                 StagePlan.ENEMY_SPAWN_ROW, StagePlan.ENEMY_SPAWN_COL);
         // Give each fresh unit its own sheets (any may be null -> fallback).
@@ -434,20 +492,26 @@ class GamePanel extends JPanel {
     private void handleResetKey() {
         if (phase == GamePhase.Phase.WON) {
             if (StagePlan.isFinalStage(currentStage)) {
-                // Final win: fresh run.
+                // Final win: fresh run (and a fresh shop).
                 currentStage = 1;
                 runCoins = 0;
+                shop = new Shop();
                 startStage(1);
             } else {
-                // Advance: keep the coins collected this stage and add the payout.
+                // Advance: award the stage payout to the player and open the
+                // shop between stages instead of going straight to the next
+                // table.
+                player.addCoins(StagePlan.PAYOUT);
+                runCoins = player.getCoins();
                 currentStage++;
-                runCoins = player.getCoins() + StagePlan.PAYOUT;
-                startStage(currentStage);
+                inShop = true;
+                repaint();
             }
         } else if (phase == GamePhase.Phase.LOST) {
-            // Loss ends the run: back to stage 1 with no coins.
+            // Loss ends the run: back to stage 1 with no coins (fresh shop).
             currentStage = 1;
             runCoins = 0;
+            shop = new Shop();
             startStage(1);
         } else {
             // PLAYING: restart the current stage, keeping the current balance.
@@ -509,6 +573,13 @@ class GamePanel extends JPanel {
         cardW = (int) Math.round(BASE_CARD_W * scale);
         cardH = (int) Math.round(BASE_CARD_H * scale);
         cardGap = Math.max(2, (int) Math.round(BASE_GAP * scale));
+
+        // --- Shop screen: between stages the shop replaces the board and all
+        //   furniture (strips, sidebar, HUD, enemy hand); nothing animates. ---
+        if (inShop) {
+            drawShop(g2d, w, h);
+            return;
+        }
 
         // --- Wooden strips: top and bottom ---
         drawWoodenStrip(g2d, 0, 0, w, stripH);
@@ -601,6 +672,86 @@ class GamePanel extends JPanel {
         if (phase != GamePhase.Phase.PLAYING) {
             drawEndOverlay(g2d, w, h);
         }
+    }
+
+    /*
+     * Renders the between-stage shop INSTEAD of the board: a centered felt
+     * panel in the existing palette titled THE SHOP, the player's coin count,
+     * four numbered perk lines (name, price, one-line effect, OWNED when
+     * purchased), and a footer. Lines the player cannot currently afford are
+     * dimmed to gray; owned lines stay bright with an OWNED tag. Static: no
+     * animation, and the enemy strip and HUD stay hidden (the caller returns
+     * after this method).
+     */
+    private void drawShop(Graphics2D g, int w, int h) {
+        double s = scale;
+        Perk[] perks = Perk.values();
+        String[] names = {"SPIKE BOOTS", "ARMOR", "BIGGER HAND", "CHEAP CYCLE"};
+        String[] effects = {
+            "Spikes deal 1 damage",
+            "Take 1 less attack damage",
+            "+1 hand size",
+            "First cycle each turn costs 0 AP"
+        };
+
+        int panelW = (int) Math.round(680 * s);
+        int panelH = (int) Math.round(420 * s);
+        int px = (w - panelW) / 2;
+        int py = (h - panelH) / 2;
+        int arc = (int) Math.round(18 * s);
+
+        // Felt panel body with a gold frame (existing palette colors).
+        g.setColor(new Color(0x24, 0x5c, 0x26));
+        g.fillRoundRect(px, py, panelW, panelH, arc, arc);
+        g.setColor(CARD_BACK_ACCENT);
+        g.setStroke(new BasicStroke(Math.max(2f, (float) (3 * s))));
+        g.drawRoundRect(px, py, panelW, panelH, arc, arc);
+        g.setStroke(new BasicStroke(1f));
+
+        Color text = Color.decode("#ffe9b3");
+        int pad = (int) Math.round(36 * s);
+
+        // Title, centered in the window.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (30 * s))));
+        FontMetrics fm = g.getFontMetrics();
+        g.setColor(text);
+        String title = "THE SHOP";
+        int ty = py + (int) Math.round(64 * s);
+        g.drawString(title, (w - fm.stringWidth(title)) / 2, ty);
+
+        // The player's current coin count.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (20 * s))));
+        fm = g.getFontMetrics();
+        String coins = "COINS: " + player.getCoins();
+        g.drawString(coins, (w - fm.stringWidth(coins)) / 2, ty + (int) Math.round(42 * s));
+
+        // The four numbered perk lines, each: number, name, price, effect,
+        // and OWNED beside purchased ones. Unaffordable unowned lines are
+        // dimmed to gray.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (17 * s))));
+        fm = g.getFontMetrics();
+        int lineH = (int) Math.round(42 * s);
+        int ly = ty + (int) Math.round(100 * s);
+        for (int i = 0; i < perks.length; i++) {
+            Perk perk = perks[i];
+            boolean owned = shop.isPurchased(perk);
+            boolean dimmed = !owned && !shop.canBuy(player, perk);
+            g.setColor(dimmed ? CARD_DIM : text);
+            String line = (i + 1) + "  " + names[i] + "   (" + perk.getPrice() + " coins)   "
+                    + effects[i];
+            if (owned) {
+                line += "   OWNED";
+            }
+            g.drawString(line, px + pad, ly);
+            ly += lineH;
+        }
+
+        // Footer, pinned near the panel's bottom edge.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * s))));
+        fm = g.getFontMetrics();
+        g.setColor(text);
+        String footer = "ENTER - take the next table";
+        g.drawString(footer, (w - fm.stringWidth(footer)) / 2, py + panelH - (int) Math.round(30 * s));
     }
 
     /*
