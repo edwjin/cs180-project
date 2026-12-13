@@ -667,6 +667,9 @@ class GamePanel extends JPanel {
         int gx = boardX + (boardW - gridW) / 2;
         int gy = boardY + (boardH - gridH) / 2;
 
+        // --- Turn indicator: whose turn it is, on the left of the top strip ---
+        drawTurnIndicator(g2d, w);
+
         // Cache the layout so the 64ms tick can ease the visual positions, and
         // snap the eased visual positions to the current logical tiles after a
         // reset (or on the very first paint) so units start exactly at spawn.
@@ -832,7 +835,7 @@ class GamePanel extends JPanel {
         Perk[] perks = Perk.values();
         String[] names = {"SPIKE BOOTS", "ARMOR", "BIGGER HAND", "CHEAP CYCLE"};
         String[] effects = {
-            "Spikes deal 1 damage",
+            "Spikes deal only 1 damage to you (was 3)",
             "Take 1 less attack damage",
             "+1 hand size",
             "First cycle each turn costs 0 AP"
@@ -869,13 +872,19 @@ class GamePanel extends JPanel {
         String coins = "COINS: " + player.getCoins();
         g.drawString(coins, (w - fm.stringWidth(coins)) / 2, ty + (int) Math.round(42 * s));
 
+        // The buy-key hint, so the 1-4 buy keys are discoverable next to the list.
+        g.setFont(g.getFont().deriveFont(Font.PLAIN, Math.max(MIN_FONT, (float) (15 * s))));
+        fm = g.getFontMetrics();
+        String hint = "1-4 - buy a perk";
+        g.drawString(hint, (w - fm.stringWidth(hint)) / 2, ty + (int) Math.round(72 * s));
+
         // The four numbered perk lines, each: number, name, price, effect,
         // and OWNED beside purchased ones. Unaffordable unowned lines are
         // dimmed to gray.
         g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (17 * s))));
         fm = g.getFontMetrics();
         int lineH = (int) Math.round(42 * s);
-        int ly = ty + (int) Math.round(100 * s);
+        int ly = ty + (int) Math.round(124 * s);
         for (int i = 0; i < perks.length; i++) {
             Perk perk = perks[i];
             boolean owned = shop.isPurchased(perk);
@@ -896,6 +905,31 @@ class GamePanel extends JPanel {
         g.setColor(text);
         String footer = "ENTER - take the next table";
         g.drawString(footer, (w - fm.stringWidth(footer)) / 2, py + panelH - (int) Math.round(30 * s));
+    }
+
+    /*
+     * Draws the turn indicator in the top wooden strip, left of center: "ENEMY
+     * TURN" while the enemy-turn timer is running (enemyTurnActive), "YOUR TURN"
+     * otherwise (player input is only live then). Positioned on the far left of
+     * the strip so it never overlaps the centered enemy hand cards or the
+     * right-aligned enemy stats. Same light-gold HUD text and scale factor as
+     * the other HUD labels, with the same soft dark backing plate. Read-only:
+     * no state changes.
+     */
+    private void drawTurnIndicator(Graphics2D g, int w) {
+        String label = enemyTurnActive ? "ENEMY TURN" : "YOUR TURN";
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
+        FontMetrics fm = g.getFontMetrics();
+        int sx = 34;
+        int cy = stripH / 2;
+        int baseline = cy + fm.getAscent() / 2 - 1; // approx. centered text baseline
+        // Soft dark backing plate for legibility against the wood grain.
+        int plateW = fm.stringWidth(label) + 24;
+        int plateY = cy - fm.getHeight() / 2 - 8;
+        g.setColor(new Color(0, 0, 0, 90));
+        g.fillRoundRect(sx - 12, plateY, plateW, fm.getHeight() + 16, 12, 12);
+        g.setColor(Color.decode("#ffe9b3"));
+        g.drawString(label, sx, baseline);
     }
 
     /*

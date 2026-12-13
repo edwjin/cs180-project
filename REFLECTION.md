@@ -1,25 +1,23 @@
-# Reflection - Entry 4 Ed sizing  
+# Reflection - Entry 3 Grey starts  
+The part of the game I was working on was the deck, hand and drawing mechanics.  
+The logic was that at spawn, the player can only play one type of card, which are clubs.  
+The original design dealt 4 random cards with no suit guarantee, which led to a lot of dead hands. 
 
-This chain of prompts came from my submission 1.  
-I found out when running my game for the first time in Ed that it gets cut off due to the window size.  
-This led to a bug that took 6 prompts and a diagnostic pass because it was only in Ed.  
+## Prompt:  
+Original row 6 prompt: 
 
-## Prompts Key Parts:  
-Prompt 1 (summary): I saw the window was too tall for Ed, I asked Zoo to shorten  
-the window manually by about 100 pixels.  
-Prompt 2 (key parts): Make the layout scale linearly with the panel size instead of fixed pixel constants:  
-Get STRIP_H from the height, card dimensions from the strip height,  
-and scale the card fonts, corner glyphs, and pads proportionally. Keep the dynamic anchoring. Rendering only, no logic or test changes. In Main: calculate the available screen  
-area with GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds(). Use the  
-current window ratios as reference.  
-Prompt 3: Recalibrate the scaling to the original 1000px-tall design. Define scale = getHeight() / 1000.0 and derive every layout value by multiplying the original constants: strip height 200, card 108×156, gap 16, corner arc 16, pad 10, rank font 22, corner glyph 18, pile count font 20, caption font 12, SELECT_RAISE 12, stats/enemy-HP font 16, draw-pile stack offset 4. Keep the MIN_FONT floors. Success means at height 1000 the layout must reproduce the original design exactly. At 900 it's the original at 0.9×.
-Prompt 4 (summary): Made the screen fixed at 800x900, with resizable true. This was soon superseded as it was initialized too big.  
-I asked for a temporary diagnostic measure to get the size of the window in Ed.  
-Prompt 5 (summary): I asked for the window to start at the size of the Ed window. However, does not grow after launch.   
-Prompt 6 (summary): Asked for a 1 second timer that changes window based on environment window.  
 
-## Diff excerpt:  
+Row 10b fix prompt: 
+## Diff:  
 
 ## How I verified:  
-After each prompt, I checked the window and game size by running java Main.java in both VS code and Ed. I tried looking at the starting window, size after resizing the window, and dragging the corner of the game in Ed. 
+
 ## What failed and why:  
+
+## Supplements (full prompts that didn't fit word count): 
+Original row 6 prompt:  
+read the codebase. continue card logic. the player file has a hand of 4. there should be a constant max hand size of 4. an accessor should return a copy, like getdiscardpile. use the player class for this. gamepanel deals with the initial deal at construction, via a player method. a tthe start of the game, 4 cards from the shared deck should be dealed. every turn, you draw 2 cards, but if this exceeds 4 cards, dont overdraw. if hand is 4, draw 0. if hand is 3, draw 1. anything else draw 2. cycling costs 1 action point, and takes a card out of the hand. you can track this by index. teh cycled card is discarded to the face up discard pile, and 1 replacement is drawn from the top. cycling at 0 ap does nothing. nothing constructs the deck yet. gamepanel constructs it and passes it as a parameter, imitate move(board). the key handler will need access to it. thats the only gamepanel change allowed.  create a startturn function which performs the capped draw. deck api should be untouched. create tests, including the initial deal, the cap cases, cycle behavior, cycle at 0 ap, hand + draw+ discard add up to 52 after a cycle. logic window dree, gamepanel change limited to constructing the deck and passing it, frozen tests untouched, new test file, no card rendering, no features not described. sucess is when the test  commands run green, game is visually unchanged, runs with hava Main.java 
+
+
+Row 10b fix prompt:  
+the player's stage-start deal guarantees at least one club, so the opening hand always has one playable card at spawn. Mid-game draws are untouched.after dealing the 4 cards, if none is a club, take the first club from the draw pile, swap it with the first card of the hand (that card goes into the draw pile where the club was). The deck stays 52 unique cards, bias position, not contents. The enemy's deal is unchanged.edit player.java, and add a new StartHandTest.java. freeze PlayFlowTest.java. add some tests including across many seeds, thes tarting hand always contains a club, all 52 cards still accounted for at all times, enemy deal unaffected. no changes to draw rules cycling, anything midgame, nothign not specified. success is a green suite and game runs as before, every start shows at least one undimmed card 
