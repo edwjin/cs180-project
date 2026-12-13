@@ -103,6 +103,14 @@ class Enemy {
     // EnemyTest that forbids any public List-returning method.
     private Card lastPlayedCard;
 
+    // The shared deck this enemy draws from, set by dealInitialHand / drawUpTo
+    // so the card-play beats can discard back into it without re-passing it.
+    private Deck deck;
+
+    // Per-turn flags for the Dealer card policy; both reset by beginDealerTurn.
+    private boolean meleeUsed;
+    private boolean cycledThisTurn;
+
     /*
      * Creates an enemy of the given type at the specified board position.
      * The caller is responsible for ensuring (row, col) is a clean floor tile,
@@ -183,6 +191,7 @@ class Enemy {
      * drawing happens at the start of each enemy turn via drawUpTo.
      */
     public void dealInitialHand(Deck deck) {
+        this.deck = deck;
         for (int i = 0; i < handLimit; i++) {
             hand.add(deck.draw());
         }
@@ -210,6 +219,7 @@ class Enemy {
      * Player) keeps its exact signature and behavior for empty hands.
      */
     public void drawUpTo(Deck deck) {
+        this.deck = deck;
         int toDraw = handLimit - hand.size();
         if (toDraw > 2) {
             toDraw = 2;
@@ -305,14 +315,10 @@ class Enemy {
                 // one tile per step; the loop re-checks AP each time
             }
         } else if (type == EnemyType.DEALER) {
-            // PLACEHOLDER - the Dealer row replaces this policy. For now the
-            // Dealer reuses the Bouncer's walk/attack helpers with no charge:
-            // interleave one walk step with an adjacency attack until the AP or
-            // the chase runs out.
-            while (actionPoints > 0) {
-                if (!doWalkStep(board, player) && !doAttackIfAdjacent(player)) {
-                    break;
-                }
+            beginDealerTurn();
+            while (doDealerAction(board, player)) {
+                // one first-applicable policy step per call; the loop
+                // re-checks until no step applies
             }
         } else {
             doCharge(board, player);
@@ -566,6 +572,230 @@ class Enemy {
             takeDamage(SPIKE_DAMAGE);
         }
         return true;
+    }
+
+    /*
+     * Resets the Dealer's per-turn card-policy flags. Called at the start of
+     * each Dealer turn before any card beats run.
+     */
+    public void beginDealerTurn() {
+        meleeUsed = false;
+        cycledThisTurn = false;
+    }
+
+    // The highest-rank card of the given suit in hand, or null when absent.
+    // Ties keep the first occurrence in hand order.
+    private Card highestInHand(Card.Suit suit) {
+        Card best = null;
+        for (Card c : hand) {
+            if (c.getSuit() == suit && (best == null || c.getRank() > best.getRank())) {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    // The index of the lowest-rank card in hand (first occurrence on ties).
+    private int indexOfLowestCard() {
+        int idx = 0;
+        for (int i = 1; i < hand.size(); i++) {
+            if (hand.get(i).getRank() < hand.get(idx).getRank()) {
+                idx = i;
+            }
+        }
+        return idx;
+    }
+
+    /*
+     * Plays one of the Dealer's hand cards against the player: removes the
+     * card from the hand, spends one action point, applies the suit's effect
+     * through CardEffects' enemy-to-player path, discards the card face-up to
+     * the shared discard pile, and records it in lastPlayedCard so GamePanel
+     * can flash it face-up in the enemy strip for that beat.
+     */
+    private void playCardAgainstPlayer(Card card, Player player, Board board) {
+        hand.remove(card);
+        actionPoints -= 1;
+        CardEffects.playAgainstPlayer(card, this, player, board);
+        deck.discard(card);
+        lastPlayedCard = card;
+    }
+
+    /*
+     * Executes one beat of the Dealer's turn: performs the FIRST applicable
+     * step below, in priority order, and returns true; returns false when no
+     * step applies, which ends takeTurn's loop. Every step that returns true
+     * spends exactly 1 AP (the turn starts with MAX_ACTION_POINTS), so the
+     * loop is guaranteed to terminate.
+     *
+     * Priority:
+     * 1. If hurt and the hand holds a heart whose rank fits the missing
+     *    health without overhealing, play the largest such heart.
+     * 2. Else if adjacent, meleeUsed is false, and the hand holds a spade,
+     *    play the highest spade and set meleeUsed.
+     * 3. Else if there is a clear line (same row or column, no table
+     *    between) and the hand holds a club, play the highest club.
+     * 4. Else if adjacent and the hand holds a diamond, play the highest
+     *    diamond whose landing tile (one tile directly away, after walls and
+     *    tables clamp it) is a spike; if no diamond lands on a spike, play
+     *    the highest diamond anyway.
+     * 5. Else if adjacent and meleeUsed is false, punch for the Dealer's
+     *    attack value of 4 (takeDamage on the player) and set meleeUsed.
+     * 6. Else if cycledThisTurn is false and the hand is not empty, cycle
+     *    the lowest card: discard it face-up to the deck, draw one
+     *    replacement, spend 1 AP, set cycledThisTurn.
+     * 7. Else take one step toward the player with the existing walk helper.
+     * 8. Otherwise return false.
+     *
+     * The frozen AI suites never deal the Dealer a hand, so every step
+     * degrades to a no-op (or falls through to steps 7/8) on an empty hand.
+     *
+     * Package-private (not public), like the other do-* beats: the hand
+     * contents stay hidden and EnemyTest's "no public List-returning method"
+     * pin is preserved.
+     */
+    boolean doDealerAction(Board board, Player player) {
+        if (actionPoints < 1) {
+            return false;
+        }
+
+        // 1. Heal: the largest heart that fits the missing health exactly.
+        int missing = type.getMaxHealth() - health;
+        if (missing > 0) {
+            Card bestHeart = null;
+            for (Card c : hand) {
+                if (c.getSuit() == Card.Suit.HEARTS && c.getRank() <= missing
+                        && (bestHeart == null || c.getRank() > bestHeart.getRank())) {
+                    bestHeart = c;
+                }
+            }
+            if (bestHeart != null) {
+                playCardAgainstPlayer(bestHeart, player, board);
+                return true;
+            }
+        }
+
+        boolean adjacent = manhattan(player) == 1;
+
+        // 2. Melee spade, once per turn.
+        if (adjacent && !meleeUsed) {
+            Card spade = highestInHand(Card.Suit.SPADES);
+            if (spade != null) {
+                playCardAgainstPlayer(spade, player, board);
+                meleeUsed = true;
+                return true;
+            }
+        }
+
+        // 3. Ranged club on a clear line (adjacency counts as a clear line:
+        //    same row/column with no tiles between at all).
+        if (hasClearLine(board, player)) {
+            Card club = highestInHand(Card.Suit.CLUBS);
+            if (club != null) {
+                playCardAgainstPlayer(club, player, board);
+                return true;
+            }
+        }
+
+        // 4. Diamond shove (adjacent): prefer the highest diamond whose
+        //    landing tile is a spike; otherwise play the highest diamond
+        //    anyway. The shove axis is fixed by the relative positions, so
+        //    every diamond in hand shares one landing tile — the spike check
+        //    either includes or excludes the whole hand uniformly, and the
+        //    pick is the highest diamond in both cases.
+        if (adjacent) {
+            int[] landing = diamondLandingTile(board, player);
+            boolean landsOnSpike =
+                    board.getTile(landing[0], landing[1]) == Board.TileType.SPIKE;
+            Card bestSpike = null;
+            Card bestAny = null;
+            for (Card c : hand) {
+                if (c.getSuit() != Card.Suit.DIAMONDS) {
+                    continue;
+                }
+                if (bestAny == null || c.getRank() > bestAny.getRank()) {
+                    bestAny = c;
+                }
+                if (landsOnSpike && (bestSpike == null || c.getRank() > bestSpike.getRank())) {
+                    bestSpike = c;
+                }
+            }
+            Card diamond = (bestSpike != null) ? bestSpike : bestAny;
+            if (diamond != null) {
+                playCardAgainstPlayer(diamond, player, board);
+                return true;
+            }
+        }
+
+        // 5. Fallback melee punch (no card) for the Dealer's attack value
+        //    (4), once per turn.
+        if (adjacent && !meleeUsed) {
+            doAttackIfAdjacent(player);
+            meleeUsed = true;
+            return true;
+        }
+
+        // 6. Cycle: discard the lowest card face-up, draw one replacement
+        //    into the same slot (mirrors Player.cycle's hand shape).
+        if (!cycledThisTurn && !hand.isEmpty()) {
+            int idx = indexOfLowestCard();
+            Card cycled = hand.remove(idx);
+            deck.discard(cycled);
+            hand.add(idx, deck.draw());
+            cycledThisTurn = true;
+            actionPoints -= 1;
+            return true;
+        }
+
+        // 7. Walk one step toward the player (existing walk helper).
+        if (doWalkStep(board, player)) {
+            return true;
+        }
+
+        // 8. No step applies.
+        return false;
+    }
+
+    /*
+     * Pure: true when this enemy shares the player's row or column with no
+     * table on any tile strictly between them. Adjacency counts (zero tiles
+     * between). This is the Dealer's "clear line" test for the club beat.
+     */
+    private boolean hasClearLine(Board board, Player player) {
+        boolean sameRow = this.row == player.getRow();
+        boolean sameCol = this.col == player.getCol();
+        if (!sameRow && !sameCol) {
+            return false;
+        }
+        int stepR = sameRow ? 0 : ((player.getRow() > this.row) ? 1 : -1);
+        int stepC = sameRow ? ((player.getCol() > this.col) ? 1 : -1) : 0;
+        int r = this.row + stepR;
+        int c = this.col + stepC;
+        while (r != player.getRow() || c != player.getCol()) {
+            if (board.getTile(r, c) == Board.TileType.TABLE) {
+                return false;
+            }
+            r += stepR;
+            c += stepC;
+        }
+        return true;
+    }
+
+    /*
+     * Pure: the tile the player occupies after being shoved one tile directly
+     * away from this enemy (the Diamond effect), after walls and tables clamp
+     * it the way Player.push does: when the destination is off-board or a
+     * table, the push is blocked and the player stays on their own tile.
+     */
+    private int[] diamondLandingTile(Board board, Player player) {
+        int dRow = Integer.signum(player.getRow() - this.row);
+        int dCol = Integer.signum(player.getCol() - this.col);
+        int nr = player.getRow() + dRow;
+        int nc = player.getCol() + dCol;
+        if (board.isWalkable(nr, nc)) {
+            return new int[] {nr, nc};
+        }
+        return new int[] {player.getRow(), player.getCol()};
     }
 
    // Manhattan distance between this enemy and the player.
