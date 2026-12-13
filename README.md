@@ -1,27 +1,27 @@
-HOUSE RULES
+# HOUSE RULES  
 A turn based casino card battler on a 7x7 grid. Clear the 3 tables to beat the House. 
 
-Overview: 
-Spades hit up close. Clubs hit from afar.
-Hearts heal. Diamonds shove.
-3 tables, 3 House opponents. 
-The Bouncer charges at you each turn and likes close up fights.
-The Chip Slinger likes to run away and snipe you from afar.
-The Dealer plays just like you... with a few house advantages. 
-Between each table is a perk shop where you can buy perks used for the rest of you run. 
+## Overview:  
+Spades hit up close. Clubs hit from afar.  
+Hearts heal. Diamonds shove.  
+3 tables, 3 House opponents.  
+The Bouncer charges at you each turn and likes close up fights.  
+The Chip Slinger likes to run away and snipe you from afar.  
+The Dealer plays just like you... with a few house advantages.  
+Between each table is a perk shop where you can buy perks used for the rest of you run.  
 
-Requirements:
+## Requirements:  
 Any recent JDK (Temurin works), no build tools needed
 
-Run the game:
+## Run the game:  
 1. cd into the top folder (the one that contains Main.java)
 2. java Main.java
 
-Run the tests (~200):
+## Run the tests (~200):  
 1. javac -cp junit-platform-console-standalone-1.14.3.jar *.java
 2. java -jar junit-platform-console-standalone-1.14.3.jar execute -cp . --scan-class-path
 
-Controls:
+## Controls:  
 ARROWS - move (1 AP)
 1-4 - select a card
 SPACE - play the selected card
