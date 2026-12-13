@@ -22,11 +22,9 @@ class Board {
     private final TileType[][] grid;
 
     public Board() {
-        grid = new TileType[SIZE][SIZE];
-
-        // Hardcoded layout: mostly floor with a few other tiles.
+        // Hardcoded default layout: mostly floor with a few other tiles.
         // '.' = floor, 'T' = table, 'S' = spike, 'C' = coin
-        char[][] layout = {
+        this(new char[][] {
                 {'.', '.', 'C', '.', '.', 'S', '.'},
                 {'.', 'T', '.', '.', '.', '.', '.'},
                 {'.', '.', '.', 'S', '.', '.', '.'},
@@ -34,8 +32,16 @@ class Board {
                 {'.', 'S', '.', 'T', '.', '.', '.'},
                 {'.', '.', '.', '.', '.', '.', 'T'},
                 {'.', '.', 'C', '.', '.', '.', '.'}
-        };
+        });
+    }
 
+    /*
+     * Builds the grid from the given 7x7 char layout, mapping each cell through
+     * toTile ('.' = floor, 'T' = table, 'S' = spike, 'C' = coin). Used by the
+     * StagePlan-driven stages so the same grid can be built from any layout.
+     */
+    public Board(char[][] layout) {
+        grid = new TileType[SIZE][SIZE];
         for (int row = 0; row < SIZE; row++) {
             for (int col = 0; col < SIZE; col++) {
                 grid[row][col] = toTile(layout[row][col]);

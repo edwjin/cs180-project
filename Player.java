@@ -143,6 +143,17 @@ class Player {
         return coins;
     }
 
+    /*
+     * Adds the given amount to the player's coin total (used for stage
+     * payouts and for carrying a run's coins across stages). Negative amounts
+     * are ignored so the balance never decreases or goes below zero.
+     */
+    public void addCoins(int amount) {
+        if (amount > 0) {
+            this.coins += amount;
+        }
+    }
+
     // A defensive copy of the player's hand, in hand order (mirrors Deck.getDiscardPile).
     public List<Card> getHand() {
         return new ArrayList<>(hand);

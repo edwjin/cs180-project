@@ -30,6 +30,13 @@ class GamePanel extends JPanel {
     // Current game phase; the first terminal state (WON or LOST) sticks.
     private GamePhase.Phase phase = GamePhase.Phase.PLAYING;
 
+    // The 1-based stage currently in play (1..StagePlan.STAGE_COUNT).
+    private int currentStage = 1;
+
+    // The coin balance to seed into each stage's fresh player. It carries the
+    // run's coins across stages and resets to 0 when a run restarts.
+    private int runCoins = 0;
+
     // Index of the currently selected hand card, or -1 when nothing is selected.
     private int selectedIndex = -1;
 
@@ -132,13 +139,21 @@ class GamePanel extends JPanel {
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
             public void keyPressed(KeyEvent e) {
-                // R always resets, regardless of phase or lockout.
+                // R advances/restarts the run, regardless of phase or lockout.
                 if (e.getKeyCode() == KeyEvent.VK_R) {
-                    reset();
+                    handleResetKey();
                     return;
                 }
                 // Terminal phase: all other keys ignored.
                 if (phase != GamePhase.Phase.PLAYING) {
+                    return;
+                }
+                // Grader skip: instantly defeat the current enemy. Handled
+                // before the enemy-turn lockout so it works even while the
+                // enemy's turn is animating.
+                if (e.getKeyCode() == KeyEvent.VK_0) {
+                    enemy.takeDamage(enemy.getHealth());
+                    checkOutcome();
                     return;
                 }
                 // Player input (all keys, including Enter) is locked out while
@@ -208,7 +223,7 @@ class GamePanel extends JPanel {
             repaint();
         }).start();
 
-        reset();
+        startStage(1);
     }
 
     /*
@@ -229,6 +244,10 @@ class GamePanel extends JPanel {
         enemy.refreshActionPoints();
         if (enemy.getType() == Enemy.EnemyType.SLINGER) {
             enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
+        } else if (enemy.getType() == Enemy.EnemyType.DEALER) {
+            // PLACEHOLDER - the Dealer row replaces this policy. The Dealer
+            // reuses the Bouncer's walk/attack path but skips the charge stage.
+            enemyTurnStage = ENEMY_TURN_STAGE_WALK;
         } else {
             enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
         }
@@ -239,6 +258,13 @@ class GamePanel extends JPanel {
 
     // Runs the next granular step of the enemy's turn, then advances the stage.
     private void enemyTurnTick() {
+        // The enemy can die mid-animation (e.g. the grader skip key fires while
+        // its turn is playing out). Stop the turn cleanly in that case so the
+        // dead enemy takes no further steps.
+        if (!enemy.isAlive()) {
+            finishEnemyTurn();
+            return;
+        }
         switch (enemyTurnStage) {
             case ENEMY_TURN_STAGE_CHARGE:
                 enemy.doCharge(board, player);
@@ -352,19 +378,24 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Rebuilds everything the constructor sets up: new Board, Player, Enemy,
-     * Deck, hands dealt, selection cleared, phase PLAYING, enemy-turn timer
-     * stopped if running, lockout cleared, and a repaint. Called by the
-     * constructor and by the R key.
+     * Rebuilds everything for the given 1-based stage: a Board built from the
+     * stage layout, a fresh Player at the stage-plan spawn, a fresh Enemy of
+     * the stage-plan type at the enemy spawn, sprite sheets, a new Deck with a
+     * fresh hand dealt to both sides (the discard pile empties each stage), a
+     * cleared selection, phase PLAYING, the enemy-turn timer stopped if running,
+     * the pending visual snap, and a repaint. The new player is seeded with the
+     * run's carried-over coin balance.
      */
-    private void reset() {
-        board = new Board();
-        player = new Player();
-        // Mirror the player's spawn (5, 3) across the vertical center row (3): row 1.
-        enemy = new Enemy(Enemy.EnemyType.BOUNCER, 1, 3);
+    private void startStage(int stage) {
+        currentStage = stage;
+        board = new Board(StagePlan.layoutFor(stage));
+        player = new Player(StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL);
+        player.addCoins(runCoins);
+        enemy = new Enemy(StagePlan.enemyTypeFor(stage),
+                StagePlan.ENEMY_SPAWN_ROW, StagePlan.ENEMY_SPAWN_COL);
         // Give each fresh unit its own sheets (any may be null -> fallback).
-        // The Bouncer uses its dedicated two-state sheets; the Slinger (and
-        // any future non-Bouncer enemy) uses the player's 4-frame sheets.
+        // The Bouncer uses its dedicated two-state sheets; every other enemy
+        // (the Slinger and the DEALER placeholder) uses the player's 4-frame sheets.
         player.setSpriteSheets(playerSheetDown, playerSheetUp, playerSheetSide);
         if (enemy.getType() == Enemy.EnemyType.BOUNCER) {
             enemy.setSpriteSheets(bouncerSheetDown, bouncerSheetUp, bouncerSheetSide);
@@ -383,6 +414,46 @@ class GamePanel extends JPanel {
             enemyTurnActive = false;
         }
         repaint();
+    }
+
+    /*
+     * Thin delegate kept for the R-key wiring during PLAYING and for the
+     * constructor's history: restarts the stage currently in play.
+     */
+    private void reset() {
+        startStage(currentStage);
+    }
+
+    /*
+     * Handles the R key across phases. During PLAYING it restarts the current
+     * stage (as reset() did). On WON it advances the run: clearing the final
+     * stage starts a fresh run (stage 1, coins 0); otherwise the run moves to
+     * the next stage and the player is awarded the stage payout. On LOST the
+     * run ends and restarts from stage 1 with coins reset to 0.
+     */
+    private void handleResetKey() {
+        if (phase == GamePhase.Phase.WON) {
+            if (StagePlan.isFinalStage(currentStage)) {
+                // Final win: fresh run.
+                currentStage = 1;
+                runCoins = 0;
+                startStage(1);
+            } else {
+                // Advance: keep the coins collected this stage and add the payout.
+                currentStage++;
+                runCoins = player.getCoins() + StagePlan.PAYOUT;
+                startStage(currentStage);
+            }
+        } else if (phase == GamePhase.Phase.LOST) {
+            // Loss ends the run: back to stage 1 with no coins.
+            currentStage = 1;
+            runCoins = 0;
+            startStage(1);
+        } else {
+            // PLAYING: restart the current stage, keeping the current balance.
+            runCoins = player.getCoins();
+            reset();
+        }
     }
 
     /*
@@ -585,16 +656,35 @@ class GamePanel extends JPanel {
         g.setColor(new Color(0, 0, 0, 160));
         g.fillRect(0, 0, w, h);
 
-        String text = (phase == GamePhase.Phase.WON)
-                ? "STAGE CLEARED - press R"
-                : "YOU BUST - press R";
+        String title;
+        String subline;
+        if (phase == GamePhase.Phase.WON) {
+            if (StagePlan.isFinalStage(currentStage)) {
+                title = "YOU BEAT THE HOUSE";
+                subline = "press R for a new run";
+            } else {
+                title = "STAGE CLEARED";
+                subline = "press R for the next stage";
+            }
+        } else {
+            title = "YOU BUST";
+            subline = "press R - new run from stage 1";
+        }
 
         g.setColor(Color.decode("#ffe9b3"));
-        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (48 * scale))));
-        FontMetrics fm = g.getFontMetrics();
-        int x = (w - fm.stringWidth(text)) / 2;
-        int y = (h + fm.getAscent()) / 2;
-        g.drawString(text, x, y);
+
+        // Big centered title, with a smaller sub-line directly beneath it.
+        Font titleFont = g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (48 * scale)));
+        g.setFont(titleFont);
+        FontMetrics tfm = g.getFontMetrics();
+        int titleY = (h + tfm.getAscent()) / 2;
+        g.drawString(title, (w - tfm.stringWidth(title)) / 2, titleY);
+
+        Font subFont = g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (22 * scale)));
+        g.setFont(subFont);
+        FontMetrics sfm = g.getFontMetrics();
+        int subY = titleY + sfm.getHeight();
+        g.drawString(subline, (w - sfm.stringWidth(subline)) / 2, subY);
     }
 
     /*
@@ -915,6 +1005,13 @@ class GamePanel extends JPanel {
         g.setColor(Color.decode("#ffe9b3"));
         g.setFont(g.getFont().deriveFont(Font.BOLD, 15f));
         g.drawString("DISCARD (" + deck.getDiscardPileCount() + ")", x + 12, y + 26);
+
+        // Stage indicator next to the deck counts, in small text.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 11f));
+        FontMetrics stageFm = g.getFontMetrics();
+        String stageLabel = "STAGE " + currentStage + "/" + StagePlan.STAGE_COUNT;
+        g.drawString(stageLabel, x + w - 12 - stageFm.stringWidth(stageLabel), y + 26);
+
         g.setColor(new Color(0xff, 0xe9, 0xb3, 90));
         g.drawLine(x + 12, y + 34, x + w - 12, y + 34);
 

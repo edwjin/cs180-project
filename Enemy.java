@@ -30,7 +30,9 @@ class Enemy {
     // Enemy type presets: each carries its own max health and attack value.
     public enum EnemyType {
         BOUNCER(30, 5),
-        SLINGER(14, 3);
+        SLINGER(14, 3),
+        // DEALER placeholder presets; the Dealer row replaces this policy.
+        DEALER(26, 4);
 
         private final int maxHealth;
         private final int attack;
@@ -242,6 +244,16 @@ class Enemy {
             doSnipeIfAligned(board, player);
             while (doFleeStep(board, player)) {
                 // one tile per step; the loop re-checks AP each time
+            }
+        } else if (type == EnemyType.DEALER) {
+            // PLACEHOLDER - the Dealer row replaces this policy. For now the
+            // Dealer reuses the Bouncer's walk/attack helpers with no charge:
+            // interleave one walk step with an adjacency attack until the AP or
+            // the chase runs out.
+            while (actionPoints > 0) {
+                if (!doWalkStep(board, player) && !doAttackIfAdjacent(player)) {
+                    break;
+                }
             }
         } else {
             doCharge(board, player);
