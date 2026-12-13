@@ -69,15 +69,25 @@ class GamePanel extends JPanel {
     // ignored (including Enter) for the duration.
     private boolean enemyTurnActive = false;
 
-    // The six walk sheets (player's three + Bouncer's three), loaded once in
-    // the constructor. Any may be null (missing PNG); the unit then falls back
-    // to its vector token.
+    // The player's and Bouncer's walk sheets (three each), loaded once in the
+    // constructor. Any may be null (missing PNG); the unit then falls back to
+    // its vector token.
     private SpriteSheet playerSheetDown;
     private SpriteSheet playerSheetUp;
     private SpriteSheet playerSheetSide;
     private SpriteSheet bouncerSheetDown;
     private SpriteSheet bouncerSheetUp;
     private SpriteSheet bouncerSheetSide;
+
+    // The Slinger's three walk sheets (own 4-frame walk cycle, side faces
+    // RIGHT like the player's) and the Dealer's single 2x2 sheet (one static
+    // image per facing: cell 0 down, cell 1 up, cell 2 side, cell 3 empty and
+    // never used). Any may be null (missing PNG); the unit then falls back to
+    // its vector token.
+    private SpriteSheet slingerSheetDown;
+    private SpriteSheet slingerSheetUp;
+    private SpriteSheet slingerSheetSide;
+    private SpriteSheet dealerSheet;
 
     // The board pieces sheet (table / spikes / coin tile art), loaded once.
     // May be null (missing PNG); tile art then falls back to the placeholder
@@ -250,14 +260,18 @@ class GamePanel extends JPanel {
             }
         });
 
-        // Load the six walk sheets once; a missing PNG yields null and the
-        // unit falls back to its vector token.
+        // Load the walk sheets once; a missing PNG yields null and the unit
+        // falls back to its vector token.
         playerSheetDown = SpriteSheet.load("walk_forward.png");
         playerSheetUp = SpriteSheet.load("walk_backwards.png");
         playerSheetSide = SpriteSheet.load("walk_side.png");
         bouncerSheetDown = SpriteSheet.load("bouncer_walk_forward.png");
         bouncerSheetUp = SpriteSheet.load("bouncer_walk_back.png");
         bouncerSheetSide = SpriteSheet.load("bouncer_walk_side.png");
+        slingerSheetDown = SpriteSheet.load("slinger_walk_forward.png");
+        slingerSheetUp = SpriteSheet.load("slinger_walk_backwards.png");
+        slingerSheetSide = SpriteSheet.load("slinger_walk_side.png");
+        dealerSheet = SpriteSheet.load("dealer_sprites.png");
         boardPieces = SpriteSheet.load("board_pieces.png");
 
         // 64ms tick: ease the per-unit visual positions toward their logical
@@ -467,13 +481,23 @@ class GamePanel extends JPanel {
         enemy = new Enemy(StagePlan.enemyTypeFor(stage),
                 StagePlan.ENEMY_SPAWN_ROW, StagePlan.ENEMY_SPAWN_COL);
         // Give each fresh unit its own sheets (any may be null -> fallback).
-        // The Bouncer uses its dedicated two-state sheets; every other enemy
-        // (the Slinger and the DEALER placeholder) uses the player's 4-frame sheets.
+        // The Bouncer uses its dedicated two-state sheets; the Slinger uses its
+        // own 4-frame walk cycle; the DEALER gets one static view per facing
+        // (pinned single-frame sheets, cell 3 never used).
         player.setSpriteSheets(playerSheetDown, playerSheetUp, playerSheetSide);
         if (enemy.getType() == Enemy.EnemyType.BOUNCER) {
             enemy.setSpriteSheets(bouncerSheetDown, bouncerSheetUp, bouncerSheetSide);
+        } else if (enemy.getType() == Enemy.EnemyType.SLINGER) {
+            enemy.setSpriteSheets(slingerSheetDown, slingerSheetUp, slingerSheetSide);
         } else {
-            enemy.setSpriteSheets(playerSheetDown, playerSheetUp, playerSheetSide);
+            // DEALER: static image per facing. A 1-frame sheet makes the shared
+            // draw path render that fixed frame while sliding and at rest, so
+            // the frame never advances. The side view reuses cell 2 and is
+            // mirrored for LEFT by the existing draw logic.
+            SpriteSheet dDown = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 0) : null;
+            SpriteSheet dUp = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 1) : null;
+            SpriteSheet dSide = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 2) : null;
+            enemy.setSpriteSheets(dDown, dUp, dSide);
         }
         deck = new Deck(new Random());
         player.dealInitialHand(deck);

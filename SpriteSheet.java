@@ -99,4 +99,14 @@ class SpriteSheet {
             return null;
         }
     }
+
+    /*
+     * Wraps a single frame of an existing sheet as its own static sheet. The
+     * result has frameCount() == 1, so a unit drawing it renders that fixed
+     * frame whether sliding or at rest — a static view of one cell. Used to
+     * give the Dealer one fixed image per facing. Does not alter the source.
+     */
+    static SpriteSheet fixedFrame(SpriteSheet source, int frameIndex) {
+        return new SpriteSheet(source.getFrame(frameIndex));
+    }
 }
