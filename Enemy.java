@@ -203,6 +203,16 @@ class Enemy {
     }
 
     /*
+     * Returns the card at the given index in the hand. Package-private (not
+     * public) so it does not trip EnemyTest's check that Enemy exposes no
+     * public List-returning method. GamePanel uses this to render the Dealer's
+     * hand face-up on the top strip.
+     */
+    Card getCardAt(int index) {
+        return hand.get(index);
+    }
+
+    /*
      * Raises the hand cap to the given size (a seam for the Dealer row, which
      * sets it to 6). Only affects future drawing; it never discards held cards.
      */
@@ -244,6 +254,15 @@ class Enemy {
     // The card this enemy most recently played this turn, or null.
     public Card getLastPlayedCard() {
         return lastPlayedCard;
+    }
+
+    /*
+     * Clears lastPlayedCard back to null. GamePanel calls this after it has
+     * finished displaying the dealer's played-card beat, so the next beat
+     * starts clean.
+     */
+    public void clearLastPlayedCard() {
+        lastPlayedCard = null;
     }
 
     /*

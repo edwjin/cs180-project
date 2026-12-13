@@ -63,8 +63,13 @@ class GamePanel extends JPanel {
     private static final int ENEMY_TURN_STAGE_ATTACK = 2;
     private static final int ENEMY_TURN_STAGE_SNIPE = 3;
     private static final int ENEMY_TURN_STAGE_FLEE = 4;
+    private static final int ENEMY_TURN_STAGE_DEALER = 5;
     private Timer enemyTurnTimer;
     private int enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
+    // The dealer's most recently played card, latched for one paint so it can
+    // flash face-up in the enemy strip. Cleared each beat; null when no card
+    // was played on the last beat (e.g. a walk step or a punch).
+    private Card dealerPlayedCard = null;
     // True while the enemy-turn timer is running; all player key input is
     // ignored (including Enter) for the duration.
     private boolean enemyTurnActive = false;
@@ -291,7 +296,11 @@ class GamePanel extends JPanel {
      * takeTurn's composition of doCharge/doWalkStep/doAttackIfAdjacent. For the
      * Slinger: tick 1 is the snipe evaluation, then one tick per flee step —
      * mirroring takeTurn's composition of doSnipeIfAligned/doFleeStep (the
-     * charge stage is skipped). Same tick delay, same lockout, same finish path.
+     * charge stage is skipped). For the Dealer: each tick runs exactly one beat
+     * of its card policy (doDealerAction); when a beat returns false the turn
+     * ends. beginDealerTurn and drawUpTo are called once here, not again in the
+     * tick path (takeTurn stays headless-only for the tests). Same tick delay,
+     * same lockout, same finish path.
      * A dead enemy skips the timer entirely and hands the turn back at once.
      */
     private void startEnemyTurn() {
@@ -300,12 +309,13 @@ class GamePanel extends JPanel {
             return;
         }
         enemy.refreshActionPoints();
+        dealerPlayedCard = null;
         if (enemy.getType() == Enemy.EnemyType.SLINGER) {
             enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
         } else if (enemy.getType() == Enemy.EnemyType.DEALER) {
-            // PLACEHOLDER - the Dealer row replaces this policy. The Dealer
-            // reuses the Bouncer's walk/attack path but skips the charge stage.
-            enemyTurnStage = ENEMY_TURN_STAGE_WALK;
+            enemy.beginDealerTurn();
+            enemy.drawUpTo(deck);
+            enemyTurnStage = ENEMY_TURN_STAGE_DEALER;
         } else {
             enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
         }
@@ -355,6 +365,21 @@ class GamePanel extends JPanel {
             case ENEMY_TURN_STAGE_FLEE:
                 if (!enemy.doFleeStep(board, player)) {
                     checkOutcome();
+                    finishEnemyTurn();
+                }
+                break;
+            case ENEMY_TURN_STAGE_DEALER:
+                if (!enemy.doDealerAction(board, player)) {
+                    finishEnemyTurn();
+                    return;
+                }
+                // The dealer's last played card, if any, flashes face-up in the
+                // enemy strip for this beat only; latch it, then clear the
+                // source so the next beat starts clean.
+                dealerPlayedCard = enemy.getLastPlayedCard();
+                enemy.clearLastPlayedCard();
+                checkOutcome();
+                if (phase != GamePhase.Phase.PLAYING) {
                     finishEnemyTurn();
                 }
                 break;
@@ -501,6 +526,11 @@ class GamePanel extends JPanel {
         }
         deck = new Deck(new Random());
         player.dealInitialHand(deck);
+        if (enemy.getType() == Enemy.EnemyType.DEALER) {
+            // The Dealer holds 6 cards; set the cap before the initial deal so
+            // dealInitialHand draws up to it.
+            enemy.setHandLimit(6);
+        }
         enemy.dealInitialHand(deck);
         selectedIndex = -1;
         phase = GamePhase.Phase.PLAYING;
@@ -986,9 +1016,13 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Draws the enemy's face-down hand cards on the top wooden strip, right to
-     * left (mirroring the player's left-to-right hand on the bottom strip). Only
-     * card backs are rendered; no face-up contents, no selection, no animation.
+     * Draws the enemy's hand on the top wooden strip, right to left (mirroring
+     * the player's left-to-right hand on the bottom strip). For most enemy types
+     * only card backs are rendered; the Dealer's hand is the exception and is
+     * drawn face-up (the finale's information game). No selection, no animation.
+     * While the Dealer is playing a card beat, the latched played card is drawn
+     * face-up on top of the rightmost (most recent) card so the play reads
+     * visibly for that one tick.
      */
     private void drawEnemyHand(Graphics2D g, int w) {
         int count = enemy.getHandCount();
@@ -998,10 +1032,23 @@ class GamePanel extends JPanel {
         int total = count * cardW + (count - 1) * cardGap;
         int startX = (w - total) / 2;
         int topY = (stripH - cardH) / 2;
+        boolean faceUp = enemy.getType() == Enemy.EnemyType.DEALER;
 
         // Right-to-left: the first card appears at the right, each subsequent one to its left
         for (int i = 0; i < count; i++) {
-            drawCardBack(g, startX + (count - 1 - i) * (cardW + cardGap), topY, cardW, cardH);
+            int x = startX + (count - 1 - i) * (cardW + cardGap);
+            if (faceUp) {
+                drawCardFace(g, enemy.getCardAt(i), x, topY, cardW, cardH, false, false);
+            } else {
+                drawCardBack(g, x, topY, cardW, cardH);
+            }
+        }
+
+        // Dealer card-play flash: the latched card sits face-up over the
+        // rightmost card for one beat, then the latch is cleared.
+        if (dealerPlayedCard != null) {
+            int flashX = startX + (count - 1) * (cardW + cardGap);
+            drawCardFace(g, dealerPlayedCard, flashX, topY, cardW, cardH, false, false);
         }
     }
 
