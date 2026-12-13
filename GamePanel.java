@@ -46,6 +46,11 @@ class GamePanel extends JPanel {
     // the 1-4 (buy) and ENTER (take the next table) keys are live.
     private boolean inShop = false;
 
+    // True while the boot title screen is showing; in that state only ENTER is
+    // live (it dismisses the title). The title appears once at boot; nothing
+    // returns to it.
+    private boolean inTitle = true;
+
     // Index of the currently selected hand card, or -1 when nothing is selected.
     private int selectedIndex = -1;
 
@@ -148,6 +153,16 @@ class GamePanel extends JPanel {
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
             public void keyPressed(KeyEvent e) {
+                // Title screen: only ENTER is live, and it clears inTitle and
+                // starts the run at stage 1. Everything else — including R
+                // and the grader skip — is ignored while the title is showing.
+                if (inTitle) {
+                    if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+                        inTitle = false;
+                        startStage(1);
+                    }
+                    return;
+                }
                 // Shop screen: only 1-4 (buy the perk at that index) and ENTER
                 // (take the next table) are live; everything else — including R
                 // and the grader skip — is ignored while the shop is showing.
@@ -475,28 +490,22 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Thin delegate kept for the R-key wiring during PLAYING and for the
-     * constructor's history: restarts the stage currently in play.
-     */
-    private void reset() {
-        startStage(currentStage);
-    }
-
-    /*
      * Handles the R key across phases. During PLAYING it restarts the current
-     * stage (as reset() did). On WON it advances the run: clearing the final
-     * stage starts a fresh run (stage 1, coins 0); otherwise the run moves to
-     * the next stage and the player is awarded the stage payout. On LOST the
-     * run ends and restarts from stage 1 with coins reset to 0.
+     * stage. On a non-final-stage WON it advances the run: awarding the stage
+     * payout and opening the shop between stages. On a final-stage WON or on
+     * LOST the run ends: a full new-run reset (stage 1, coins 0, fresh shop)
+     * is performed AND THEN the title screen is shown (inTitle = true); ENTER
+     * on the title starts the fresh run via startStage(1).
      */
     private void handleResetKey() {
         if (phase == GamePhase.Phase.WON) {
             if (StagePlan.isFinalStage(currentStage)) {
-                // Final win: fresh run (and a fresh shop).
+                // Final win: full new-run reset, then show the title screen.
                 currentStage = 1;
                 runCoins = 0;
                 shop = new Shop();
                 startStage(1);
+                inTitle = true;
             } else {
                 // Advance: award the stage payout to the player and open the
                 // shop between stages instead of going straight to the next
@@ -508,15 +517,16 @@ class GamePanel extends JPanel {
                 repaint();
             }
         } else if (phase == GamePhase.Phase.LOST) {
-            // Loss ends the run: back to stage 1 with no coins (fresh shop).
+            // Loss ends the run: full new-run reset, then show the title screen.
             currentStage = 1;
             runCoins = 0;
             shop = new Shop();
             startStage(1);
+            inTitle = true;
         } else {
             // PLAYING: restart the current stage, keeping the current balance.
             runCoins = player.getCoins();
-            reset();
+            startStage(currentStage);
         }
     }
 
@@ -573,6 +583,12 @@ class GamePanel extends JPanel {
         cardW = (int) Math.round(BASE_CARD_W * scale);
         cardH = (int) Math.round(BASE_CARD_H * scale);
         cardGap = Math.max(2, (int) Math.round(BASE_GAP * scale));
+
+        // --- Title screen: shown once at boot; ENTER dismisses it. ---
+        if (inTitle) {
+            drawTitle(g2d, w, h);
+            return;
+        }
 
         // --- Shop screen: between stages the shop replaces the board and all
         //   furniture (strips, sidebar, HUD, enemy hand); nothing animates. ---
@@ -672,6 +688,80 @@ class GamePanel extends JPanel {
         if (phase != GamePhase.Phase.PLAYING) {
             drawEndOverlay(g2d, w, h);
         }
+    }
+
+    /*
+     * Renders the boot title screen INSTEAD of the board: a centered felt
+     * panel in the existing palette with the game title, a one-line tag,
+     * the two suit-role lines, the key controls (one centered line each),
+     * and a footer. Static: no animation, and the board and HUD stay hidden
+     * (the caller returns after this method).
+     */
+    private void drawTitle(Graphics2D g, int w, int h) {
+        double s = scale;
+        Color text = Color.decode("#ffe9b3");
+
+        int panelW = (int) Math.round(680 * s);
+        int panelH = (int) Math.round(520 * s);
+        int px = (w - panelW) / 2;
+        int py = (h - panelH) / 2;
+        int arc = (int) Math.round(18 * s);
+
+        // Felt panel body with a gold frame (same palette as the shop).
+        g.setColor(new Color(0x24, 0x5c, 0x26));
+        g.fillRoundRect(px, py, panelW, panelH, arc, arc);
+        g.setColor(CARD_BACK_ACCENT);
+        g.setStroke(new BasicStroke(Math.max(2f, (float) (3 * s))));
+        g.drawRoundRect(px, py, panelW, panelH, arc, arc);
+        g.setStroke(new BasicStroke(1f));
+
+        // Big title, centered in the window.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (44 * s))));
+        FontMetrics fm = g.getFontMetrics();
+        g.setColor(text);
+        String title = "HOUSE RULES";
+        int ty = py + (int) Math.round(72 * s);
+        g.drawString(title, (w - fm.stringWidth(title)) / 2, ty);
+
+        // One-line tag under the title.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (20 * s))));
+        fm = g.getFontMetrics();
+        String tag = "Clean out three tables. Beat the House.";
+        g.drawString(tag, (w - fm.stringWidth(tag)) / 2, ty + (int) Math.round(44 * s));
+
+        // The two suit-role lines.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (17 * s))));
+        fm = g.getFontMetrics();
+        int suitY = ty + (int) Math.round(96 * s);
+        g.drawString("Spades hit up close. Clubs hit from afar.",
+                (w - fm.stringWidth("Spades hit up close. Clubs hit from afar.")) / 2, suitY);
+        g.drawString("Hearts heal. Diamonds shove.",
+                (w - fm.stringWidth("Hearts heal. Diamonds shove.")) / 2, suitY + (int) Math.round(30 * s));
+
+        // The controls, one centered line each.
+        g.setFont(g.getFont().deriveFont(Font.PLAIN, Math.max(MIN_FONT, (float) (15 * s))));
+        fm = g.getFontMetrics();
+        String[] keys = {
+            "ARROWS - move (1 AP)",
+            "1-4 - select a card",
+            "SPACE - play the selected card",
+            "X - cycle a card (1 AP)",
+            "ENTER - end your turn",
+            "R - restart"
+        };
+        int ky = suitY + (int) Math.round(80 * s);
+        int keyLineH = (int) Math.round(28 * s);
+        for (String line : keys) {
+            g.drawString(line, (w - fm.stringWidth(line)) / 2, ky);
+            ky += keyLineH;
+        }
+
+        // Footer, pinned near the panel's bottom edge.
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * s))));
+        fm = g.getFontMetrics();
+        g.setColor(text);
+        String footer = "Press ENTER to take your seat.";
+        g.drawString(footer, (w - fm.stringWidth(footer)) / 2, py + panelH - (int) Math.round(30 * s));
     }
 
     /*
@@ -812,14 +902,14 @@ class GamePanel extends JPanel {
         if (phase == GamePhase.Phase.WON) {
             if (StagePlan.isFinalStage(currentStage)) {
                 title = "YOU BEAT THE HOUSE";
-                subline = "press R for a new run";
+                subline = "press R to return to the title";
             } else {
                 title = "STAGE CLEARED";
                 subline = "press R for the next stage";
             }
         } else {
             title = "YOU BUST";
-            subline = "press R - new run from stage 1";
+            subline = "press R to return to the title";
         }
 
         g.setColor(Color.decode("#ffe9b3"));
@@ -1152,9 +1242,10 @@ class GamePanel extends JPanel {
         g.setColor(WOOD_SEAM);
         g.fillRect(x + w - 3, y, 3, h);
 
-        // Title + count
+        // Title + count. The label is kept small enough that it cannot run
+        // into the right-aligned stage label on the same line.
         g.setColor(Color.decode("#ffe9b3"));
-        g.setFont(g.getFont().deriveFont(Font.BOLD, 15f));
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 13f));
         g.drawString("DISCARD (" + deck.getDiscardPileCount() + ")", x + 12, y + 26);
 
         // Stage indicator next to the deck counts, in small text.
