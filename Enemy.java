@@ -8,9 +8,13 @@ import java.util.List;
  * A simple enemy that occupies one board cell (row, col) and draws itself
  * as a red circle fitting inside that square. Has a type (BOUNCER or SLINGER)
  * that determines its HP and attack presets. The enemy hand is data-only:
- * four cards are dealt at spawn but contents are not exposed (mirrors the
- * Deck draw pile API which exposes count but not contents). No AI, no card
- * play, no movement patterns yet.
+ * cards are dealt at spawn and drawn up each turn, but contents are not
+ * exposed (mirrors the Deck draw pile API which exposes count but not
+ * contents). Each enemy type has a signature movement/attack backbone
+ * (Bouncer: charge + walk + punch; Slinger: snipe + flee) and, on top of
+ * that backbone, plays cards with its leftover action points using a
+ * per-type card policy. The hand size is bounded by handLimit (4 by
+ * default; a future Dealer row raises it to 6).
  *
  * @author Edward Jin
  * @version December 2026
@@ -20,6 +24,11 @@ class Enemy {
 
     // Number of cards dealt to the enemy hand at spawn (mirrors Player.MAX_HAND_SIZE)
     public static final int MAX_HAND_SIZE = 4;
+
+    // Maximum number of cards this enemy may hold in hand at once. Defaults to
+    // MAX_HAND_SIZE; a seam for the future Dealer row, which raises it to 6.
+    // dealInitialHand and drawUpTo both respect this cap.
+    private int handLimit = MAX_HAND_SIZE;
 
     // Action points the enemy has at the start of its own turn (mirrors Player.MAX_ACTION_POINTS).
     public static final int MAX_ACTION_POINTS = 3;
@@ -80,12 +89,19 @@ class Enemy {
     // Damage dealt when this enemy attacks (from type preset)
     private final int attack;
 
-    // The enemy's hand of cards, never larger than MAX_HAND_SIZE.
+    // The enemy's hand of cards, never larger than handLimit.
     private final List<Card> hand;
 
     // Action points remaining this enemy turn; refreshed to MAX_ACTION_POINTS at
     // the start of takeTurn.
     private int actionPoints;
+
+    // The card this enemy most recently played THIS turn, or null. Set by each
+    // do-* card-play beat and cleared by each non-card do-* beat, so GamePanel
+    // can flash the played card face-up in the enemy strip for that tick.
+    // Returns Card (not List), so this is safe for the reflection pin in
+    // EnemyTest that forbids any public List-returning method.
+    private Card lastPlayedCard;
 
     /*
      * Creates an enemy of the given type at the specified board position.
@@ -162,12 +178,12 @@ class Enemy {
     }
 
     /*
-     * Deals the initial hand of MAX_HAND_SIZE cards from the top of the deck.
-     * Called once at the start of the game (GamePanel construction). No further
-     * drawing occurs for enemies.
+     * Deals the initial hand of handLimit cards from the top of the deck.
+     * Called once at the start of the game (GamePanel construction). Further
+     * drawing happens at the start of each enemy turn via drawUpTo.
      */
     public void dealInitialHand(Deck deck) {
-        for (int i = 0; i < MAX_HAND_SIZE; i++) {
+        for (int i = 0; i < handLimit; i++) {
             hand.add(deck.draw());
         }
     }
@@ -175,6 +191,49 @@ class Enemy {
     // Number of cards in the enemy's hand (count only, contents not exposed).
     public int getHandCount() {
         return hand.size();
+    }
+
+    /*
+     * Raises the hand cap to the given size (a seam for the Dealer row, which
+     * sets it to 6). Only affects future drawing; it never discards held cards.
+     */
+    void setHandLimit(int limit) {
+        this.handLimit = limit;
+    }
+
+    /*
+     * Draws up to two cards from the deck at the start of the enemy's turn,
+     * without ever exceeding handLimit: a full hand draws nothing, a hand one
+     * below the cap draws one, and any smaller hand draws two. Mirrors
+     * Player.startTurn's draw rule. Called by GamePanel at enemy turn start;
+     * it is intentionally NOT called from takeTurn so that takeTurn(Board,
+     * Player) keeps its exact signature and behavior for empty hands.
+     */
+    public void drawUpTo(Deck deck) {
+        int toDraw = handLimit - hand.size();
+        if (toDraw > 2) {
+            toDraw = 2;
+        }
+        for (int i = 0; i < toDraw; i++) {
+            hand.add(deck.draw());
+        }
+    }
+
+    /*
+     * Increases this enemy's health by the given amount, capped at the type
+     * preset's max health. The clamp mirrors Player.heal. Used by the enemy
+     * Hearts card effect (which heals the enemy that played it).
+     */
+    public void heal(int amount) {
+        this.health += amount;
+        if (this.health > type.getMaxHealth()) {
+            this.health = type.getMaxHealth();
+        }
+    }
+
+    // The card this enemy most recently played this turn, or null.
+    public Card getLastPlayedCard() {
+        return lastPlayedCard;
     }
 
     /*
