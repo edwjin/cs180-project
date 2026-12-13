@@ -6,6 +6,7 @@ import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
@@ -112,6 +113,39 @@ class GamePanel extends JPanel {
     // settles a one-tile move in ~7 ticks (~450ms) so the walk cycle reads.
     private static final double VISUAL_EASE = 0.6;
     private static final double VISUAL_SNAP_EPS = 0.5;
+
+    // --- Floating combat numbers (rendering only) ---
+    // Each number lives ~1 second, drifts upward, and fades out. Aged on the
+    // existing 64ms repaint timer; no damage logic is touched.
+    private static final int FLOAT_LIFE_MS = 1000;  // on-screen lifetime
+    private static final int FLOAT_TICK_MS = 64;    // matches the repaint timer
+    private static final double FLOAT_RISE = 2.5;   // px upward per tick at scale 1
+    private static final double FLOAT_OFFSET = 8;   // px above the tile top at spawn
+    private static final Color FLOAT_DAMAGE = Color.decode("#ff4d4d");
+    private static final Color FLOAT_HEAL = Color.decode("#4dff88");
+    // The HP of each fighter at the last repaint tick; a change since then
+    // spawns a floating number above that fighter's tile. Armed in startStage.
+    private int lastPlayerHp;
+    private int lastEnemyHp;
+    // The active floating numbers, aged and pruned on the 64ms tick.
+    private final ArrayList<FloatingNumber> floatingNumbers = new ArrayList<>();
+
+    // One floating combat number: its text and base color, a pixel position,
+    // and its remaining lifetime in ms (alpha fades with it).
+    private static final class FloatingNumber {
+        double x;      // center x in pixels
+        double y;      // text baseline in pixels
+        final String text;
+        final Color color;
+        int lifeMs;
+        FloatingNumber(double x, double y, String text, Color color) {
+            this.x = x;
+            this.y = y;
+            this.text = text;
+            this.color = color;
+            this.lifeMs = FLOAT_LIFE_MS;
+        }
+    }
 
     // Layout constants for the surrounding table furniture. The strip height and
     // card dimensions are derived from the panel size in paintComponent (stored in
@@ -283,6 +317,7 @@ class GamePanel extends JPanel {
         // tile pixels, then repaint so the slide is visible.
         new Timer(64, e -> {
             easeVisuals();
+            updateFloatingNumbers();
             repaint();
         }).start();
 
@@ -536,6 +571,12 @@ class GamePanel extends JPanel {
         phase = GamePhase.Phase.PLAYING;
         // Snap the eased visual positions to spawn on the next paint.
         visualsNeedSnap = true;
+        // Reset the floating-number layer for the fresh stage: drop any live
+        // numbers and arm the HP watch at the new fighters' starting HP so the
+        // first tick does not mistake the stage change for a big heal.
+        floatingNumbers.clear();
+        lastPlayerHp = player.getHealth();
+        lastEnemyHp = enemy.getHealth();
         if (enemyTurnActive) {
             enemyTurnTimer.stop();
             enemyTurnActive = false;
@@ -711,6 +752,10 @@ class GamePanel extends JPanel {
             enemy.draw(g2d, enemyVisualX, enemyVisualY, cell,
                     isSliding(enemyVisualX, enemyVisualY, etx, ety));
         }
+
+        // Floating combat numbers above the fighters, clipped to the board so
+        // they never bleed into the wooden hand strips.
+        drawFloatingNumbers(g2d, boardX, boardY, boardW, boardH);
 
         // Thick dark-green border framing just the outside edge of the whole 7x7
         // grid block (where the grid meets the felt margin). The per-tile grid lines
@@ -1603,5 +1648,83 @@ class GamePanel extends JPanel {
         stem.lineTo(cx + w * 0.20, y + h * 0.98);
         stem.closePath();
         g.fill(stem);
+    }
+
+    /*
+     * Aged on the 64ms repaint tick. Watches the player's and the enemy's HP
+     * once per tick: when a fighter's HP changes by n since the last tick, a
+     * floating n spawns above that fighter's tile (red for a drop, green for a
+     * rise). This catches card damage, punches, spikes, and heals with zero
+     * changes to how damage is computed. Then every active number drifts
+     * upward and loses one tick of life; expired numbers are removed. Skipped
+     * until the board layout is cached (lastCell > 0) so spawn positions are
+     * real tile pixels. Rendering-only: no game state beyond the watch fields.
+     */
+    private void updateFloatingNumbers() {
+        if (lastCell <= 0) {
+            return;
+        }
+        int ph = player.getHealth();
+        if (ph != lastPlayerHp) {
+            spawnFloatingNumber(playerVisualX + lastCell / 2.0,
+                    playerVisualY - FLOAT_OFFSET * scale,
+                    String.valueOf(Math.abs(ph - lastPlayerHp)),
+                    ph < lastPlayerHp ? FLOAT_DAMAGE : FLOAT_HEAL);
+            lastPlayerHp = ph;
+        }
+        int eh = enemy.getHealth();
+        if (eh != lastEnemyHp) {
+            spawnFloatingNumber(enemyVisualX + lastCell / 2.0,
+                    enemyVisualY - FLOAT_OFFSET * scale,
+                    String.valueOf(Math.abs(eh - lastEnemyHp)),
+                    eh < lastEnemyHp ? FLOAT_DAMAGE : FLOAT_HEAL);
+            lastEnemyHp = eh;
+        }
+        for (int i = floatingNumbers.size() - 1; i >= 0; i--) {
+            FloatingNumber fn = floatingNumbers.get(i);
+            fn.lifeMs -= FLOAT_TICK_MS;
+            if (fn.lifeMs <= 0) {
+                floatingNumbers.remove(i);
+                continue;
+            }
+            fn.y -= FLOAT_RISE * scale; // drift upward
+        }
+    }
+
+    // Adds a new floating number to the active list at the given center x and
+    // baseline y (just above the fighter's tile top).
+    private void spawnFloatingNumber(double x, double y, String text, Color color) {
+        floatingNumbers.add(new FloatingNumber(x, y, text, color));
+    }
+
+    /*
+     * Draws the active floating combat numbers over the board, centered on
+     * each number's x, at its current (drifting) baseline. Clipped to the
+     * board rectangle so a number rising off the top row can never hide the
+     * hand strips. Same HUD text style as the other labels: bold, scaled by
+     * the same factor with the same MIN_FONT floor, on a soft dark backing
+     * plate. Alpha fades with the number's remaining lifetime. Read-only.
+     */
+    private void drawFloatingNumbers(Graphics2D g, int boardX, int boardY, int boardW, int boardH) {
+        if (floatingNumbers.isEmpty()) {
+            return;
+        }
+        Shape prevClip = g.getClip();
+        g.clipRect(boardX, boardY, boardW, boardH);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (18 * scale))));
+        FontMetrics fm = g.getFontMetrics();
+        for (FloatingNumber fn : floatingNumbers) {
+            double alpha = Math.max(0, Math.min(1, fn.lifeMs / (double) FLOAT_LIFE_MS));
+            int a = (int) Math.round(255 * alpha);
+            int x = (int) Math.round(fn.x - fm.stringWidth(fn.text) / 2.0);
+            int y = (int) Math.round(fn.y);
+            // Soft dark backing plate for legibility against the felt.
+            g.setColor(new Color(0, 0, 0, (int) Math.round(90 * alpha)));
+            g.fillRoundRect(x - 6, y - fm.getAscent() - 4,
+                    fm.stringWidth(fn.text) + 12, fm.getHeight() + 8, 8, 8);
+            g.setColor(new Color(fn.color.getRed(), fn.color.getGreen(), fn.color.getBlue(), a));
+            g.drawString(fn.text, x, y);
+        }
+        g.setClip(prevClip);
     }
 }

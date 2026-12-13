@@ -3,11 +3,15 @@ The part of the game I was working on was the deck, hand and drawing mechanics.
 The logic was that at spawn, the player can only play one type of card, which are clubs.  
 The original design dealt 4 random cards with no suit guarantee, which led to a lot of dead hands. 
 
-## Prompt:  
-Original row 6 prompt: 
+
+## Prompt (full prompts below):  
+Original row 6 prompt:  
+With the deck created, I asked for the drawing logic at the start of the game and at the beginning of turns. "every turn, you draw 2 cards, but if this exceeds 4 cards, dont overdraw"  
+
+Row 10b fix prompt:  
+I asked for a guaranteed club for the deal at the start of a stage. Everything else would stay the same, like draws mid game. "after dealing the 4 cards, if none is a club, take the first club from the draw pile, swap it with the first card of the hand". To make sure the deck stayed the same: "bias position, not contents". 
 
 
-Row 10b fix prompt: 
 ## Diff:  
 
 ## How I verified:  
