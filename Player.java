@@ -56,6 +56,26 @@ class Player {
     // Number of coins collected so far
     private int coins;
 
+    // Damage dealt when stepping onto a spike tile. Defaults to SPIKE_DAMAGE
+    // so current behavior is preserved; SPIKE_BOOTS lowers it to 1.
+    private int spikeDamage = SPIKE_DAMAGE;
+
+    // Attack damage reduction applied to every hit the player takes. Defaults
+    // to 0 so current behavior is preserved; ARMOR raises it to 1.
+    private int damageReduction = 0;
+
+    // Maximum number of cards the hand may hold. Defaults to MAX_HAND_SIZE so
+    // current behavior is preserved; BIGGER_HAND raises it to 5.
+    private int handLimit = MAX_HAND_SIZE;
+
+    // True when CHEAP_CYCLE is owned: the first card cycle of each turn is
+    // free. Defaults to false so current behavior is preserved.
+    private boolean cheapCycle = false;
+
+    // Whether the (free) first cycle of the current turn has been used yet.
+    // Reset to true at the start of each turn by startTurn.
+    private boolean firstCycleFree = true;
+
     // The player's hand of cards, never larger than MAX_HAND_SIZE.
     private final List<Card> hand;
 
@@ -154,6 +174,42 @@ class Player {
         }
     }
 
+    /*
+     * Removes up to the given amount from the player's coin balance, floored at
+     * 0. Used by the shop when a perk is bought.
+     */
+    public void deductCoins(int amount) {
+        this.coins -= amount;
+        if (this.coins < 0) {
+            this.coins = 0;
+        }
+    }
+
+    /*
+     * Applies the given perk's one-time effect to this player. Each perk raises
+     * its corresponding field from the default value; calling it twice for the
+     * same perk has no further effect (the shop only records each once).
+     */
+    public void applyPerk(Perk perk) {
+        switch (perk) {
+            case SPIKE_BOOTS:
+                this.spikeDamage = 1;
+                break;
+            case ARMOR:
+                this.damageReduction = 1;
+                break;
+            case BIGGER_HAND:
+                this.handLimit = 5;
+                break;
+            case CHEAP_CYCLE:
+                this.cheapCycle = true;
+                this.firstCycleFree = true;
+                break;
+            default:
+                break;
+        }
+    }
+
     // A defensive copy of the player's hand, in hand order (mirrors Deck.getDiscardPile).
     public List<Card> getHand() {
         return new ArrayList<>(hand);
@@ -173,7 +229,7 @@ class Player {
      * position only: the deck's contents and total count are unchanged.
      */
     public void dealInitialHand(Deck deck) {
-        for (int i = 0; i < MAX_HAND_SIZE; i++) {
+        for (int i = 0; i < handLimit; i++) {
             hand.add(deck.draw());
         }
         ensureOpeningClub(deck);
@@ -206,7 +262,8 @@ class Player {
      * max draws one, and any smaller hand draws two.
      */
     public void startTurn(Deck deck) {
-        int toDraw = MAX_HAND_SIZE - hand.size();
+        firstCycleFree = true;
+        int toDraw = handLimit - hand.size();
         if (toDraw > 2) {
             toDraw = 2;
         }
@@ -222,16 +279,23 @@ class Player {
      * Does nothing on an out-of-range index or with zero action points.
      */
     public void cycle(Deck deck, int index) {
-        if (actionPoints <= 0) {
+        if (index < 0 || index >= hand.size()) {
             return;
         }
-        if (index < 0 || index >= hand.size()) {
+        // The first cycle of the turn is free when CHEAP_CYCLE is owned; every
+        // other cycle still costs one action point (and needs one available).
+        boolean free = cheapCycle && firstCycleFree;
+        if (!free && actionPoints <= 0) {
             return;
         }
         Card cycled = hand.remove(index);
         deck.discard(cycled);
         hand.add(index, deck.draw());
-        this.actionPoints--;
+        if (free) {
+            firstCycleFree = false;
+        } else {
+            this.actionPoints--;
+        }
     }
 
     /*
@@ -239,7 +303,11 @@ class Player {
      * 0. Nothing currently calls this yet (spike damage comes in a later step).
      */
     public void takeDamage(int amount) {
-        this.health -= amount;
+        int reduced = amount - damageReduction;
+        if (reduced < 0) {
+            reduced = 0;
+        }
+        this.health -= reduced;
         if (this.health < 0) {
             this.health = 0;
         }
@@ -312,7 +380,7 @@ class Player {
             this.row = newRow;
             this.col = newCol;
             if (board.getTile(newRow, newCol) == Board.TileType.SPIKE) {
-                takeDamage(SPIKE_DAMAGE);
+                takeDamage(spikeDamage);
             }
         }
     }
@@ -328,7 +396,7 @@ class Player {
             board.setTile(row, col, Board.TileType.FLOOR);
             this.coins++;
         } else if (tile == Board.TileType.SPIKE) {
-            takeDamage(SPIKE_DAMAGE);
+            takeDamage(spikeDamage);
         }
     }
 

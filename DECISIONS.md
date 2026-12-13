@@ -55,3 +55,9 @@ Prompt(s):   I had 3 rounds of prompts, first I used a pack() pattern and tried 
 Result:      3 accepted diffs. The final state is scale = height/1000 * original constants. window becomes centered and scales correctly. 
 Verified by: running the game in Ed and checking that the window fits everything. I caught the original issue when uploading to Ed and running the game. 
 Went wrong:  scaffold/environment and spec gap. The frame size differ based on the machine, and a spec gap in prompt 2 where I just said to scale it without a reference, so it used the shortened window ratios instead of my intended original. I verfied in Ed and also specifically said the scale afterwards. 
+
+### Entry 5 — Bouncer AI (rejected diff)
+Prompt(s):   The prompt asked for the bouncer AI as I had planned it. During each turn, it would do nothing while dead, attack for 5 at orthogonal 1 tile range, spends 3 AP per turn, and would telegraph it's charge with yellow tiles. The charge was described very minimally and not specifically, just saying it dashes 2 tiles to get to the player. A second prompt was needed, which gave the specifics of always dashing 2 tiles no matter the distance, as well as always dashing at the beignning of the turn. 
+Result:      First diff was rejected. The agent inferred the meaning of the charge, which would only go 2 tiles if far enough, and 1 tile if it only needs 1 to get to the player. The agent built the tests around its inferred charge, so all tests passed green. The second diff fixed previous issues, was accepted. 
+Verified by:    Reading the diff along with the bullets I wrote for design. 
+Went wrong:   spec gap. I was not specific enough in my prompt, which didn't have all the components of my planning spec. After reviewing and correcting my original prompt, I made sure to refer to my planning spec more for the rest of my prompts. 
