@@ -278,14 +278,14 @@ class CardEffects {
         int dCol = Integer.signum(enemy.getCol() - player.getCol());
 
         // Base shove is one tile; HEAVY_SHOVE adds one more. Each step reuses
-        // Enemy.move (walls, tables and edges block it) and the push stops as
-        // soon as a step fails to move the enemy.
+        // Enemy.pushed (walls, tables and edges block it; facing NEVER
+        // changes - Dec 14) and the push stops as soon as a step fails.
         int steps = 1 + player.getShoveBonus();
         boolean moved = false;
         for (int i = 0; i < steps; i++) {
             int oldRow = enemy.getRow();
             int oldCol = enemy.getCol();
-            enemy.move(board, dRow, dCol);
+            enemy.pushed(board, dRow, dCol);
             if (enemy.getRow() == oldRow && enemy.getCol() == oldCol) {
                 break;
             }

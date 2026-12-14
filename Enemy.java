@@ -321,6 +321,24 @@ class Enemy {
     }
 
     /*
+     * Pushes the enemy one tile by (dRow, dCol) with NO facing change: a shove
+     * is a push, not a spin (Edward's Dec 14 lock). This kills the pinned-trap
+     * loop where the shove turned the enemy's back and every follow-up spade
+     * flanked it for free; flanking now costs walking around. Symmetric with
+     * Player.push, which also never turns. Plain walkability clamp; spike
+     * damage on landing is the caller's concern (applyShove adds it).
+     * Package-private: only the CardEffects shove path uses it.
+     */
+    void pushed(Board board, int dRow, int dCol) {
+        int newRow = row + dRow;
+        int newCol = col + dCol;
+        if (board.isWalkable(newRow, newCol)) {
+            this.row = newRow;
+            this.col = newCol;
+        }
+    }
+
+    /*
      * Executes the Bouncer's turn: if not alive, does nothing; otherwise
      * refreshes action points and composes the granular steps in order — the
      * charge (doCharge), as many walk steps as fit (doWalkStep), then the

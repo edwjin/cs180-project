@@ -106,6 +106,34 @@ class PositioningTest {
         assertEquals(30 - 2 - CardEffects.WALL_SLAM_BONUS, enemy.getHealth());
     }
 
+    // --- A shove never turns (Dec 14 trap-loop fix) ---
+
+    // Pinned against a table, default-facing DOWN: the shove slams, the enemy
+    // stays put, and its facing is UNCHANGED - the follow-up spade from the
+    // same side must NOT flank. This pins the fix for the pinned-trap loop
+    // (shove turns back -> free flank every turn).
+    @Test
+    void shoveDoesNotOpenAFlank() {
+        Board board = new Board();
+        board.setTile(3, 5, Board.TileType.TABLE); // pin against the table
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 3, 4); // faces DOWN
+        Player player = playerAt(3, 3,
+                new Card(Card.Suit.DIAMONDS, 7), new Card(Card.Suit.SPADES, 10));
+
+        CardEffects.play(player.getHand().get(0), player, enemy, board,
+                new Deck(new Random(42))); // shove right into the table: slam
+        assertEquals(3, enemy.getRow());
+        assertEquals(4, enemy.getCol());
+        assertEquals(Enemy.Facing.DOWN, enemy.getFacing()); // pushed, not spun
+
+        // The spade from the same side is from the enemy's LEFT flank, not
+        // its back (DOWN-facing: behind = above): no flank bonus.
+        CardEffects.play(player.getHand().get(0), player, enemy, board,
+                new Deck(new Random(43)));
+        // 30 - (tier 2 + slam 2) - plain 10.
+        assertEquals(30 - 2 - CardEffects.WALL_SLAM_BONUS - 10, enemy.getHealth());
+    }
+
     // --- Diamond dash ---
 
     // A distant diamond dashes 2 tiles toward the enemy and deals no damage.
