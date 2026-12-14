@@ -50,7 +50,7 @@ class Player {
     // Remaining action points this turn
     private int actionPoints;
 
-    // Current health, clamped to [0, MAX_HEALTH]
+    // Current health, clamped to [0, maxHealth]
     private int health;
 
     // Number of coins collected so far
@@ -59,6 +59,18 @@ class Player {
     // Damage dealt when stepping onto a spike tile. Defaults to SPIKE_DAMAGE
     // so current behavior is preserved; SPIKE_BOOTS lowers it to 1.
     private int spikeDamage = SPIKE_DAMAGE;
+    // Run-scaling ceilings (Dec 13 perks): IRON_HEART raises maxHealth,
+    // SECOND_WIND raises maxActionPoints. Both start at the class constants.
+    private int maxHealth = MAX_HEALTH;
+    private int maxActionPoints = MAX_ACTION_POINTS;
+    // LONG_BARREL: club shots lose 1 less damage to distance.
+    private int falloffReduction = 0;
+    // HEAVY_SHOVE: diamonds push the enemy one extra tile.
+    private int shoveBonus = 0;
+    // EXTRA_POCKET: draw one extra card when a floor begins.
+    private boolean floorBonusDraw = false;
+    // LUCKY_CHIPS: coin pickups also heal 1.
+    private boolean coinHeal = false;
 
     // Attack damage reduction applied to every hit the player takes. Defaults
     // to 0 so current behavior is preserved; ARMOR raises it to 1.
@@ -83,7 +95,7 @@ class Player {
     public Player() {
         this.row = 5;
         this.col = 3;
-        this.actionPoints = MAX_ACTION_POINTS;
+        this.actionPoints = maxActionPoints;
         this.health = MAX_HEALTH;
         this.coins = 0;
         this.hand = new ArrayList<>();
@@ -205,8 +217,49 @@ class Player {
                 this.cheapCycle = true;
                 this.firstCycleFree = true;
                 break;
+            case IRON_HEART:
+                this.maxHealth += 4;
+                heal(4);
+                break;
+            case SECOND_WIND:
+                this.maxActionPoints += 1;
+                break;
+            case LONG_BARREL:
+                this.falloffReduction = 1;
+                break;
+            case HEAVY_SHOVE:
+                this.shoveBonus = 1;
+                break;
+            case EXTRA_POCKET:
+                this.floorBonusDraw = true;
+                break;
+            case LUCKY_CHIPS:
+                this.coinHeal = true;
+                break;
             default:
                 break;
+        }
+    }
+
+    public int getFalloffReduction() {
+        return falloffReduction;
+    }
+
+    public int getShoveBonus() {
+        return shoveBonus;
+    }
+
+    public boolean hasFloorBonusDraw() {
+        return floorBonusDraw;
+    }
+
+    /*
+     * EXTRA_POCKET hook: draws one card beyond the normal floor-start cadence,
+     * still capped by the hand limit. Called by GamePanel in startStage.
+     */
+    void drawFloorBonus(Deck deck) {
+        if (floorBonusDraw && hand.size() < handLimit) {
+            hand.add(deck.draw());
         }
     }
 
@@ -217,7 +270,7 @@ class Player {
 
     // Starts a new turn by refilling the player's action points
     public void endTurn() {
-        this.actionPoints = MAX_ACTION_POINTS;
+        this.actionPoints = maxActionPoints;
     }
 
     /*
@@ -314,13 +367,13 @@ class Player {
     }
 
     /*
-     * Increases the player's health by the given amount, capped at MAX_HEALTH.
+     * Increases the player's health by the given amount, capped at maxHealth.
      * Used by the Hearts card effect.
      */
     public void heal(int amount) {
         this.health += amount;
-        if (this.health > MAX_HEALTH) {
-            this.health = MAX_HEALTH;
+        if (this.health > maxHealth) {
+            this.health = maxHealth;
         }
     }
 
@@ -433,6 +486,9 @@ class Player {
         if (tile == Board.TileType.COIN) {
             board.setTile(row, col, Board.TileType.FLOOR);
             this.coins++;
+            if (coinHeal) {
+                heal(1);
+            }
         } else if (tile == Board.TileType.SPIKE) {
             takeDamage(spikeDamage);
         }

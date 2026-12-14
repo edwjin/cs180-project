@@ -297,12 +297,23 @@ class GamePanel extends JPanel {
                 // (take the next table) are live; everything else — including R
                 // and the grader skip — is ignored while the shop is showing.
                 if (inShop) {
+                    int code = e.getKeyCode();
+                    if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_9) {
+                        handleShopBuy(code - KeyEvent.VK_1);
+                    } else if (code == KeyEvent.VK_0) {
+                        handleShopBuy(9); // the tenth perk sits on the 0 key
+                    }
                     switch (e.getKeyCode()) {
                         case KeyEvent.VK_1:
                         case KeyEvent.VK_2:
                         case KeyEvent.VK_3:
                         case KeyEvent.VK_4:
-                            handleShopBuy(e.getKeyCode() - KeyEvent.VK_1);
+                        case KeyEvent.VK_5:
+                        case KeyEvent.VK_6:
+                        case KeyEvent.VK_7:
+                        case KeyEvent.VK_8:
+                        case KeyEvent.VK_9:
+                        case KeyEvent.VK_0:
                             break;
                         case KeyEvent.VK_ENTER:
                             inShop = false;
@@ -835,6 +846,7 @@ class GamePanel extends JPanel {
             player.setPosition(StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL);
             player.endTurn();
             player.startTurn(deck);
+            player.drawFloorBonus(deck); // EXTRA_POCKET: +1 card at floor start
         }
         int[] bonus = StagePlan.statBonusFor(stage);
         enemy = new Enemy(StagePlan.enemyTypeFor(stage),
@@ -1170,16 +1182,9 @@ class GamePanel extends JPanel {
     private void drawShop(Graphics2D g, int w, int h) {
         double s = scale;
         Perk[] perks = Perk.values();
-        String[] names = {"SPIKE BOOTS", "ARMOR", "BIGGER HAND", "CHEAP CYCLE"};
-        String[] effects = {
-            "Spikes deal only 1 damage to you (was 3)",
-            "Take 1 less attack damage",
-            "+1 hand size",
-            "First cycle each turn costs 0 AP"
-        };
 
         int panelW = (int) Math.round(680 * s);
-        int panelH = (int) Math.round(420 * s);
+        int panelH = (int) Math.round(560 * s);
         int px = (w - panelW) / 2;
         int py = (h - panelH) / 2;
         int arc = (int) Math.round(18 * s);
@@ -1209,15 +1214,15 @@ class GamePanel extends JPanel {
         String coins = "COINS: " + player.getCoins();
         g.drawString(coins, (w - fm.stringWidth(coins)) / 2, ty + (int) Math.round(42 * s));
 
-        // The buy-key hint, so the 1-4 buy keys are discoverable next to the list.
+        // The buy-key hint: number keys buy, 0 buys the tenth perk.
         g.setFont(g.getFont().deriveFont(Font.PLAIN, Math.max(MIN_FONT, (float) (15 * s))));
         fm = g.getFontMetrics();
-        String hint = "1-4 - buy a perk";
+        String hint = "1-9, 0 - buy a perk";
         g.drawString(hint, (w - fm.stringWidth(hint)) / 2, ty + (int) Math.round(72 * s));
 
-        // The four numbered perk lines, each: number, name, price, effect,
-        // and OWNED beside purchased ones. Unaffordable unowned lines are
-        // dimmed to gray.
+        // The numbered perk lines, drawn straight from the enum: key, name,
+        // price, one-line effect, and OWNED beside purchased ones.
+        // Unaffordable unowned lines are dimmed to gray.
         g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (17 * s))));
         fm = g.getFontMetrics();
         int lineH = fm.getHeight();
@@ -1227,18 +1232,11 @@ class GamePanel extends JPanel {
             boolean owned = shop.isPurchased(perk);
             boolean dimmed = !owned && !shop.canBuy(player, perk);
             g.setColor(dimmed ? CARD_DIM : text);
-            String head = (i + 1) + "  " + names[i] + "   (" + perk.getPrice() + " coins)";
-            String effect = owned ? effects[i] + "   OWNED" : effects[i];
-            if (i == 0) {
-                // SPIKE BOOTS: the effect line is long, so wrap it onto a second
-                // line aligned under the perk name (after the "1  " prefix).
-                g.drawString(head, px + pad, ly);
-                g.drawString(effect, px + pad + fm.stringWidth((i + 1) + "  "), ly + lineH);
-                ly += 2 * lineH;
-            } else {
-                g.drawString(head + "   " + effect, px + pad, ly);
-                ly += lineH;
-            }
+            String key = (i == 9) ? "0" : Integer.toString(i + 1);
+            String head = key + "  " + perk.getDisplayName() + "   (" + perk.getPrice() + " coins)";
+            String effect = owned ? perk.getEffectLine() + "   OWNED" : perk.getEffectLine();
+            g.drawString(head + "   " + effect, px + pad, ly);
+            ly += lineH + (int) Math.round(4 * s);
         }
 
         // Footer, pinned near the panel's bottom edge.

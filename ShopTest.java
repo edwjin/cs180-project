@@ -23,25 +23,38 @@ import org.junit.jupiter.api.Test;
  */
 class ShopTest {
 
-    // The shop lists exactly the four perks.
+    // The shop lists exactly the ten perks (the assignment four plus the six
+    // added with the Dec 13 endless run - amended Dec 13).
     @Test
-    void shopOffersExactlyTheFourPerks() {
+    void shopOffersExactlyTheTenPerks() {
         Shop shop = new Shop();
 
-        assertEquals(4, shop.getPerks().size());
+        assertEquals(10, shop.getPerks().size());
         assertTrue(shop.getPerks().contains(Perk.SPIKE_BOOTS));
         assertTrue(shop.getPerks().contains(Perk.ARMOR));
         assertTrue(shop.getPerks().contains(Perk.BIGGER_HAND));
         assertTrue(shop.getPerks().contains(Perk.CHEAP_CYCLE));
+        assertTrue(shop.getPerks().contains(Perk.IRON_HEART));
+        assertTrue(shop.getPerks().contains(Perk.SECOND_WIND));
+        assertTrue(shop.getPerks().contains(Perk.LONG_BARREL));
+        assertTrue(shop.getPerks().contains(Perk.HEAVY_SHOVE));
+        assertTrue(shop.getPerks().contains(Perk.EXTRA_POCKET));
+        assertTrue(shop.getPerks().contains(Perk.LUCKY_CHIPS));
     }
 
-    // The four prices are pinned.
+    // All ten prices are pinned (the six newcomers amended in Dec 13).
     @Test
     void perkPricesArePinned() {
         assertEquals(3, Perk.SPIKE_BOOTS.getPrice());
         assertEquals(4, Perk.ARMOR.getPrice());
         assertEquals(4, Perk.BIGGER_HAND.getPrice());
         assertEquals(5, Perk.CHEAP_CYCLE.getPrice());
+        assertEquals(4, Perk.IRON_HEART.getPrice());
+        assertEquals(8, Perk.SECOND_WIND.getPrice());
+        assertEquals(6, Perk.LONG_BARREL.getPrice());
+        assertEquals(5, Perk.HEAVY_SHOVE.getPrice());
+        assertEquals(4, Perk.EXTRA_POCKET.getPrice());
+        assertEquals(3, Perk.LUCKY_CHIPS.getPrice());
     }
 
     // canBuy is true when the perk is unowned and the player can afford it.

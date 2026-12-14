@@ -51,7 +51,17 @@ class CardEffects {
      * the raw rank and tile distance, returns the damage.
      */
     public static int rangedFalloff(int rank, int distance) {
-        return Math.max(1, rank - (4 - Math.min(distance, 4)));
+        return rangedFalloff(rank, distance, 0);
+    }
+
+    /*
+     * Falloff with a perk reduction (LONG_BARREL): the distance penalty is
+     * reduced by the given amount, floored at 0; damage still floors at 1.
+     */
+    public static int rangedFalloff(int rank, int distance, int reduction) {
+        int penalty = Math.max(0, 4 - Math.min(distance, 4));
+        penalty = Math.max(0, penalty - reduction);
+        return Math.max(1, rank - penalty);
     }
 
     /*
@@ -173,7 +183,8 @@ class CardEffects {
                 enemy.takeDamage(meleeDamage(card));
                 break;
             case CLUBS:
-                enemy.takeDamage(rangedFalloff(card.getRank(), tileDistance(player, enemy)));
+                enemy.takeDamage(rangedFalloff(card.getRank(), tileDistance(player, enemy),
+                        player.getFalloffReduction()));
                 break;
             case HEARTS:
                 player.heal(card.getRank());
@@ -211,10 +222,20 @@ class CardEffects {
         int dRow = Integer.signum(enemy.getRow() - player.getRow());
         int dCol = Integer.signum(enemy.getCol() - player.getCol());
 
-        int oldRow = enemy.getRow();
-        int oldCol = enemy.getCol();
-        enemy.move(board, dRow, dCol);
-        boolean moved = enemy.getRow() != oldRow || enemy.getCol() != oldCol;
+        // Base shove is one tile; HEAVY_SHOVE adds one more. Each step reuses
+        // Enemy.move (walls, tables and edges block it) and the push stops as
+        // soon as a step fails to move the enemy.
+        int steps = 1 + player.getShoveBonus();
+        boolean moved = false;
+        for (int i = 0; i < steps; i++) {
+            int oldRow = enemy.getRow();
+            int oldCol = enemy.getCol();
+            enemy.move(board, dRow, dCol);
+            if (enemy.getRow() == oldRow && enemy.getCol() == oldCol) {
+                break;
+            }
+            moved = true;
+        }
 
         int damage = shoveTier(card.getRank());
         if (moved && board.getTile(enemy.getRow(), enemy.getCol()) == Board.TileType.SPIKE) {
