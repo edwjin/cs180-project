@@ -53,8 +53,9 @@ class StagePlanTest {
     // --- Constants ---
 
     @Test
-    void stageCountAndPayout() {
-        assertEquals(3, StagePlan.STAGE_COUNT);
+    void scriptedCountAndPayout() {
+        assertEquals(6, StagePlan.SCRIPTED_COUNT);
+        assertEquals(6, StagePlan.RUN_COMPLETE_FLOOR);
         assertEquals(5, StagePlan.PAYOUT);
     }
 
@@ -86,7 +87,7 @@ class StagePlanTest {
     // Each layout is 7 rows of 7 chars, matching Board.SIZE.
     @Test
     void everyLayoutIsSevenBySeven() {
-        for (int stage = 1; stage <= StagePlan.STAGE_COUNT; stage++) {
+        for (int stage = 1; stage <= StagePlan.SCRIPTED_COUNT; stage++) {
             char[][] layout = StagePlan.layoutFor(stage);
             assertEquals(Board.SIZE, layout.length);
             for (char[] row : layout) {
@@ -117,41 +118,103 @@ class StagePlanTest {
         assertEquals(Board.TileType.FLOOR, board.getTile(0, 0));
     }
 
-    // --- enemyTypeFor ---
+    // --- enemyTypeFor: the trio cycles, every third floor is the Dealer ---
 
     @Test
     void enemyTypeForStages() {
         assertEquals(Enemy.EnemyType.BOUNCER, StagePlan.enemyTypeFor(1));
         assertEquals(Enemy.EnemyType.SLINGER, StagePlan.enemyTypeFor(2));
         assertEquals(Enemy.EnemyType.DEALER, StagePlan.enemyTypeFor(3));
+        assertEquals(Enemy.EnemyType.BOUNCER, StagePlan.enemyTypeFor(4));
+        assertEquals(Enemy.EnemyType.SLINGER, StagePlan.enemyTypeFor(5));
+        assertEquals(Enemy.EnemyType.DEALER, StagePlan.enemyTypeFor(6));
+        assertEquals(Enemy.EnemyType.BOUNCER, StagePlan.enemyTypeFor(7));
+        assertEquals(Enemy.EnemyType.SLINGER, StagePlan.enemyTypeFor(8));
+        assertEquals(Enemy.EnemyType.DEALER, StagePlan.enemyTypeFor(9));
     }
 
-    // --- isFinalStage ---
+    // --- statBonusFor ---
 
     @Test
-    void onlyStageThreeIsFinal() {
-        assertFalse(StagePlan.isFinalStage(1));
-        assertFalse(StagePlan.isFinalStage(2));
-        assertTrue(StagePlan.isFinalStage(3));
+    void statBonusesFollowTheLockedCurve() {
+        assertArrayEquals(new int[] {0, 0}, StagePlan.statBonusFor(1));
+        assertArrayEquals(new int[] {0, 0}, StagePlan.statBonusFor(3));
+        assertArrayEquals(new int[] {4, 1}, StagePlan.statBonusFor(4));
+        assertArrayEquals(new int[] {2, 1}, StagePlan.statBonusFor(5));
+        assertArrayEquals(new int[] {8, 1}, StagePlan.statBonusFor(6));
+        // Generated laps: 7-9 -> +4/+1 (Dealer floor 9 gets the +4 boss bump),
+        // 10-12 -> +8/+2.
+        assertArrayEquals(new int[] {4, 1}, StagePlan.statBonusFor(7));
+        assertArrayEquals(new int[] {8, 1}, StagePlan.statBonusFor(9));
+        assertArrayEquals(new int[] {8, 2}, StagePlan.statBonusFor(10));
+        assertArrayEquals(new int[] {12, 2}, StagePlan.statBonusFor(12));
     }
 
-    // --- Out-of-range stage numbers throw ---
+    // --- isFinalStage: only floor 6 carries the run-complete banner ---
+
+    @Test
+    void onlyFloorSixIsFinal() {
+        assertFalse(StagePlan.isFinalStage(1));
+        assertFalse(StagePlan.isFinalStage(3));
+        assertTrue(StagePlan.isFinalStage(6));
+        assertFalse(StagePlan.isFinalStage(7));
+    }
+
+    // --- Generated floors (7+): deterministic and always playable ---
+
+    @Test
+    void generatedLayoutIsDeterministicPerFloor() {
+        assertArrayEquals(StagePlan.layoutFor(7), StagePlan.layoutFor(7));
+        assertArrayEquals(StagePlan.layoutFor(12), StagePlan.layoutFor(12));
+    }
+
+    // Spawns and the preferred stairs cell stay plain floor on every floor.
+    @Test
+    void generatedFloorsKeepReservedCellsClear() {
+        for (int floor = 7; floor <= 40; floor++) {
+            char[][] layout = StagePlan.layoutFor(floor);
+            assertEquals('.', layout[StagePlan.PLAYER_SPAWN_ROW][StagePlan.PLAYER_SPAWN_COL]);
+            assertEquals('.', layout[StagePlan.ENEMY_SPAWN_ROW][StagePlan.ENEMY_SPAWN_COL]);
+            assertEquals('.', layout[0][3]);
+        }
+    }
+
+    // --- stairsFor: the scripted floors all open at (0, 3) ---
+
+    @Test
+    void stairsOpenAtTopMiddleOnScriptedFloors() {
+        for (int floor = 1; floor <= StagePlan.SCRIPTED_COUNT; floor++) {
+            assertArrayEquals(new int[] {0, 3}, StagePlan.stairsFor(floor));
+        }
+    }
+
+    // Generated floors keep (0,3) clear, so stairs always open there too.
+    @Test
+    void stairsOpenAtTopMiddleOnGeneratedFloors() {
+        for (int floor = 7; floor <= 40; floor++) {
+            assertArrayEquals(new int[] {0, 3}, StagePlan.stairsFor(floor));
+        }
+    }
+
+    // --- Floor numbers below 1 throw ---
 
     @Test
     void layoutForRejectsOutOfRange() {
         assertThrows(IllegalArgumentException.class, () -> StagePlan.layoutFor(0));
-        assertThrows(IllegalArgumentException.class, () -> StagePlan.layoutFor(4));
     }
 
     @Test
     void enemyTypeForRejectsOutOfRange() {
         assertThrows(IllegalArgumentException.class, () -> StagePlan.enemyTypeFor(0));
-        assertThrows(IllegalArgumentException.class, () -> StagePlan.enemyTypeFor(4));
+    }
+
+    @Test
+    void statBonusForRejectsOutOfRange() {
+        assertThrows(IllegalArgumentException.class, () -> StagePlan.statBonusFor(0));
     }
 
     @Test
     void isFinalStageRejectsOutOfRange() {
         assertThrows(IllegalArgumentException.class, () -> StagePlan.isFinalStage(0));
-        assertThrows(IllegalArgumentException.class, () -> StagePlan.isFinalStage(4));
     }
 }

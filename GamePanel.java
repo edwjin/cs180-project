@@ -34,9 +34,12 @@ class GamePanel extends JPanel {
     // The 1-based stage currently in play (1..StagePlan.STAGE_COUNT).
     private int currentStage = 1;
 
-    // The coin balance to seed into each stage's fresh player. It carries the
-    // run's coins across stages and resets to 0 when a run restarts.
-    private int runCoins = 0;
+    // Set once when the floor's champion falls: coins swept, payout paid,
+    // stairs spawned. Guarded so the clear handling runs exactly once.
+    private boolean clearHandled = false;
+    // Top-strip banner text shown after a clear ("take the stairs"); null in
+    // normal play. Reset by startStage.
+    private String stageMessage = null;
 
     // The run-scoped shop: it accumulates the perks the player has purchased
     // across the whole run, so owned perks keep applying on every new stage.
@@ -281,6 +284,11 @@ class GamePanel extends JPanel {
                 if (inTitle) {
                     if (e.getKeyCode() == KeyEvent.VK_ENTER) {
                         inTitle = false;
+                        // Nulling the player makes startStage(1) deal a fresh
+                        // run (new player, deck, hand) no matter what the
+                        // constructor pre-started behind the title.
+                        player = null;
+                        shop = new Shop();
                         startStage(1);
                     }
                     return;
@@ -305,7 +313,7 @@ class GamePanel extends JPanel {
                     }
                     return;
                 }
-                // R advances/restarts the run, regardless of phase or lockout.
+                // R forfeits/continues/resets the run, regardless of phase or lockout.
                 if (e.getKeyCode() == KeyEvent.VK_R) {
                     handleResetKey();
                     return;
@@ -332,21 +340,25 @@ class GamePanel extends JPanel {
                     case KeyEvent.VK_W:
                         player.move(board, -1, 0, enemy);
                         checkOutcome();
+                        checkStairs();
                         break;
                     case KeyEvent.VK_DOWN:
                     case KeyEvent.VK_S:
                         player.move(board, 1, 0, enemy);
                         checkOutcome();
+                        checkStairs();
                         break;
                     case KeyEvent.VK_LEFT:
                     case KeyEvent.VK_A:
                         player.move(board, 0, -1, enemy);
                         checkOutcome();
+                        checkStairs();
                         break;
                     case KeyEvent.VK_RIGHT:
                     case KeyEvent.VK_D:
                         player.move(board, 0, 1, enemy);
                         checkOutcome();
+                        checkStairs();
                         break;
                     case KeyEvent.VK_ENTER:
                         player.endTurn();
@@ -720,11 +732,10 @@ class GamePanel extends JPanel {
 
     /*
      * Attempts to buy the shop perk at the given 0-3 index with the current
-     * (won-stage) player. shop.buy throws IllegalStateException when the perk
-     * is already owned or unaffordable; that case is simply ignored. On a
-     * successful buy the run's carried coin balance is re-synced to the
-     * player's remaining balance so the next stage's fresh player is seeded
-     * with what is actually left.
+     * (between-floors) player. shop.buy throws IllegalStateException when the
+     * perk is already owned or unaffordable; that case is simply ignored. The
+     * player persists across floors, so the remaining balance simply stays on
+     * the player.
      */
     private void handleShopBuy(int index) {
         List<Perk> perks = shop.getPerks();
@@ -733,7 +744,6 @@ class GamePanel extends JPanel {
         }
         try {
             shop.buy(player, perks.get(index));
-            runCoins = player.getCoins();
         } catch (IllegalStateException ignored) {
             // Cannot buy (already owned or unaffordable): do nothing.
         }
@@ -756,38 +766,79 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Re-evaluates the game phase after a damage-dealing mutation. Only writes
-     * when the current phase is still PLAYING — the first terminal state sticks.
+     * Re-evaluates the game state after a damage-dealing mutation. Player
+     * death stays terminal (LOST). A champion kill on the run-complete floor
+     * (6) shows the banner (WON); on any other floor it runs the clear
+     * handling instead - sweep leftover coins, pay the payout, spawn the
+     * stairs - and play continues so the player can walk down. The first
+     * terminal state still sticks.
      */
     private void checkOutcome() {
-        if (phase == GamePhase.Phase.PLAYING) {
-            phase = GamePhase.evaluate(player, enemy);
+        if (phase != GamePhase.Phase.PLAYING) {
+            return;
+        }
+        // Player death always trumps: GamePhase.evaluate gives the enemy's
+        // death priority, but post-clear (stairs open, champion already dead)
+        // a spike on the walk out must still bust the run.
+        if (player.getHealth() <= 0) {
+            phase = GamePhase.Phase.LOST;
+            return;
+        }
+        GamePhase.Phase next = GamePhase.evaluate(player, enemy);
+        if (next == GamePhase.Phase.WON && !StagePlan.isFinalStage(currentStage)) {
+            if (!clearHandled) {
+                clearHandled = true;
+                player.addCoins(StagePlan.PAYOUT);
+                board.sweepCoins();
+                int[] stairs = StagePlan.stairsFor(currentStage);
+                board.setTile(stairs[0], stairs[1], Board.TileType.STAIRS);
+                stageMessage = "TABLE CLEARED  +" + StagePlan.PAYOUT + " COINS - TAKE THE STAIRS";
+            }
+            return;
+        }
+        phase = next;
+    }
+
+    /*
+     * After a voluntary step: when the floor is cleared, stepping onto the
+     * stairs descends - the run advances through the shop to the next floor.
+     */
+    private void checkStairs() {
+        if (clearHandled && phase == GamePhase.Phase.PLAYING
+                && board.getTile(player.getRow(), player.getCol()) == Board.TileType.STAIRS) {
+            currentStage++;
+            inShop = true;
+            repaint();
         }
     }
 
     /*
-     * Rebuilds everything for the given 1-based stage: a Board built from the
-     * stage layout, a fresh Player at the stage-plan spawn, a fresh Enemy of
-     * the stage-plan type at the enemy spawn, sprite sheets, a new Deck with a
-     * fresh hand dealt to both sides (the discard pile empties each stage), a
-     * cleared selection, phase PLAYING, the enemy-turn timer stopped if running,
-     * the pending visual snap, and a repaint. The new player is seeded with the
-     * run's carried-over coin balance.
+     * Rebuilds the table for the given 1-based floor: a Board built from the
+     * floor layout and a fresh champion Enemy (with the floor's stat bonuses)
+     * at the enemy spawn. The player persists across floors (Dec 13 endless
+     * run): HP, hand, draw pile, discard, coins, and owned perks all carry;
+     * only the position resets to the spawn cell with refreshed AP. A null
+     * player means a fresh run: new Player, new Deck, opening hand. Also
+     * resets the clear handling, banner, selection, phase, visual snap,
+     * floating numbers, and the enemy-turn timer.
      */
     private void startStage(int stage) {
         currentStage = stage;
         board = new Board(StagePlan.layoutFor(stage));
-        player = new Player(StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL);
-        player.addCoins(runCoins);
-        // Re-apply every perk owned in the run's shop so purchased perks keep
-        // working on the fresh player (persistence across stages).
-        for (Perk perk : Perk.values()) {
-            if (shop.isPurchased(perk)) {
-                player.applyPerk(perk);
-            }
+        if (player == null) {
+            player = new Player(StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL);
+            deck = new Deck(new Random());
+            player.dealInitialHand(deck);
+        } else {
+            // A floor change is a fresh player turn: full AP, the start-of-turn
+            // draw, and the free-cycle reset (the same cadence as Enter).
+            player.setPosition(StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL);
+            player.endTurn();
+            player.startTurn(deck);
         }
+        int[] bonus = StagePlan.statBonusFor(stage);
         enemy = new Enemy(StagePlan.enemyTypeFor(stage),
-                StagePlan.ENEMY_SPAWN_ROW, StagePlan.ENEMY_SPAWN_COL);
+                StagePlan.ENEMY_SPAWN_ROW, StagePlan.ENEMY_SPAWN_COL, bonus[0], bonus[1]);
         // Give each fresh unit its own sheets (any may be null -> fallback).
         // The Bouncer uses its dedicated two-state sheets; the Slinger uses its
         // own 4-frame walk cycle; the DEALER gets one static view per facing
@@ -807,14 +858,14 @@ class GamePanel extends JPanel {
             SpriteSheet dSide = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 2) : null;
             enemy.setSpriteSheets(dDown, dUp, dSide);
         }
-        deck = new Deck(new Random());
-        player.dealInitialHand(deck);
         if (enemy.getType() == Enemy.EnemyType.DEALER) {
             // The Dealer holds 6 cards; set the cap before the initial deal so
             // dealInitialHand draws up to it.
             enemy.setHandLimit(6);
         }
         enemy.dealInitialHand(deck);
+        clearHandled = false;
+        stageMessage = null;
         selectedIndex = -1;
         phase = GamePhase.Phase.PLAYING;
         // Snap the eased visual positions to spawn on the next paint.
@@ -833,43 +884,31 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Handles the R key across phases. During PLAYING it restarts the current
-     * stage. On a non-final-stage WON it advances the run: awarding the stage
-     * payout and opening the shop between stages. On a final-stage WON or on
-     * LOST the run ends: a full new-run reset (stage 1, coins 0, fresh shop)
-     * is performed AND THEN the title screen is shown (inTitle = true); ENTER
-     * on the title starts the fresh run via startStage(1).
+     * Handles the R key across phases. During PLAYING it forfeits the run to
+     * the bust summary (with full persistence there is no fair "restart
+     * floor" - a run is a run). On the run-complete WON banner it keeps the
+     * run descending: payout, shop, next floor. On LOST it ends the run: a
+     * full reset (fresh player, deck, shop) is performed AND THEN the title
+     * screen is shown; ENTER on the title starts the fresh run.
      */
     private void handleResetKey() {
         if (phase == GamePhase.Phase.WON) {
-            if (StagePlan.isFinalStage(currentStage)) {
-                // Final win: full new-run reset, then show the title screen.
-                currentStage = 1;
-                runCoins = 0;
-                shop = new Shop();
-                startStage(1);
-                inTitle = true;
-            } else {
-                // Advance: award the stage payout to the player and open the
-                // shop between stages instead of going straight to the next
-                // table.
-                player.addCoins(StagePlan.PAYOUT);
-                runCoins = player.getCoins();
-                currentStage++;
-                inShop = true;
-                repaint();
-            }
+            // Run-complete banner: the pit goes deeper. The floor-6 payout
+            // lands here since the banner preempted the normal clear handling.
+            player.addCoins(StagePlan.PAYOUT);
+            currentStage++;
+            inShop = true;
+            repaint();
         } else if (phase == GamePhase.Phase.LOST) {
             // Loss ends the run: full new-run reset, then show the title screen.
-            currentStage = 1;
-            runCoins = 0;
+            player = null;
             shop = new Shop();
             startStage(1);
             inTitle = true;
         } else {
-            // PLAYING: restart the current stage, keeping the current balance.
-            runCoins = player.getCoins();
-            startStage(currentStage);
+            // PLAYING: forfeit the run to the bust summary.
+            phase = GamePhase.Phase.LOST;
+            repaint();
         }
     }
 
@@ -958,7 +997,7 @@ class GamePanel extends JPanel {
 
         // --- Top-strip left labels: stage counter above, turn indicator below,
         //     recentered together as a two-row group within the strip ---
-        drawStageIndicator(g2d);
+        drawStageIndicator(g2d, w);
         drawTurnIndicator(g2d, w);
 
         // Cache the layout so the 64ms tick can ease the visual positions, and
@@ -1101,7 +1140,7 @@ class GamePanel extends JPanel {
             "SPACE - play the selected card",
             "X - cycle a card (1 AP)",
             "ENTER - end your turn",
-            "R - restart",
+            "R - forfeit the run",
             "0 - skip the fight"
         };
         int ky = suitY + (int) Math.round(80 * s);
@@ -1211,16 +1250,26 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Draws the "STAGE n/3" counter on the left side of the top wooden strip,
+     * Draws the "FLOOR n" counter on the left side of the top wooden strip,
      * above the turn indicator, in the same soft-plate light-gold HUD style as
-     * the enemy stats on the right of the strip. The stage and turn labels are
-     * vertically recentered together as a two-row group within the strip.
+     * the enemy stats on the right of the strip. The floor and turn labels are
+     * vertically recentered together as a two-row group within the strip. When
+     * a clear banner is up (stageMessage), it is drawn centered in the strip.
      * Read-only: no state changes.
      */
-    private void drawStageIndicator(Graphics2D g) {
+    private void drawStageIndicator(Graphics2D g, int w) {
         g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
         FontMetrics fm = g.getFontMetrics();
-        String label = "STAGE " + currentStage + "/" + StagePlan.STAGE_COUNT;
+        String label = "FLOOR " + currentStage;
+        if (stageMessage != null) {
+            g.setColor(new Color(0, 0, 0, 90));
+            int mw = fm.stringWidth(stageMessage) + 24;
+            g.fillRoundRect((w - mw) / 2, (stripH - (fm.getHeight() + 16)) / 2, mw,
+                    fm.getHeight() + 16, 12, 12);
+            g.setColor(Color.decode("#ffe9b3"));
+            g.drawString(stageMessage, (w - fm.stringWidth(stageMessage)) / 2,
+                    stripH / 2 + fm.getAscent() / 2 - 1);
+        }
         int sx = 34;
 
         // The two top-strip labels share one vertically recentered group: the
@@ -1329,24 +1378,27 @@ class GamePanel extends JPanel {
         g.setColor(new Color(0, 0, 0, 160));
         g.fillRect(0, 0, w, h);
 
+        // WON is only reachable on the run-complete floor (6); every other
+        // clear opens the stairs instead. LOST ends the run. Both screens
+        // carry the run summary line.
         String title;
         String subline;
+        String hint;
         if (phase == GamePhase.Phase.WON) {
-            if (StagePlan.isFinalStage(currentStage)) {
-                title = "YOU BEAT THE HOUSE";
-                subline = "press R to return to the title";
-            } else {
-                title = "STAGE CLEARED";
-                subline = "press R for the next stage";
-            }
+            title = "RUN COMPLETE";
+            subline = "floors cleared: " + currentStage
+                    + "    coins: " + player.getCoins();
+            hint = "the pit goes deeper - press R to keep descending";
         } else {
             title = "YOU BUST";
-            subline = "press R to return to the title";
+            subline = "floors cleared: " + (currentStage - 1)
+                    + "    coins: " + player.getCoins();
+            hint = "press R to return to the title";
         }
 
         g.setColor(Color.decode("#ffe9b3"));
 
-        // Big centered title, with a smaller sub-line directly beneath it.
+        // Big centered title, with the summary and hint lines beneath it.
         Font titleFont = g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (48 * scale)));
         g.setFont(titleFont);
         FontMetrics tfm = g.getFontMetrics();
@@ -1358,6 +1410,8 @@ class GamePanel extends JPanel {
         FontMetrics sfm = g.getFontMetrics();
         int subY = titleY + sfm.getHeight();
         g.drawString(subline, (w - sfm.stringWidth(subline)) / 2, subY);
+        int hintY = subY + sfm.getHeight();
+        g.drawString(hint, (w - sfm.stringWidth(hint)) / 2, hintY);
     }
 
     /*
@@ -1543,6 +1597,18 @@ class GamePanel extends JPanel {
             g.drawImage(boardPieces.getFrame(frameIndex), x, y, w, h, null);
             if (oldHint != null) {
                 g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldHint);
+            }
+        }
+
+        // STAIRS has no sprite frame: a code-drawn dark pit with three
+        // receding step edges (the descent affordance after a clear).
+        if (type == Board.TileType.STAIRS) {
+            g.setColor(Color.decode("#1a120b"));
+            g.fillRect(x + 6, y + 6, w - 12, h - 12);
+            g.setColor(Color.decode("#8a6a45"));
+            for (int i = 0; i < 3; i++) {
+                int inset = 10 + i * 7;
+                g.fillRect(x + inset, y + inset, w - 2 * inset, 3);
             }
         }
 

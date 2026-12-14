@@ -85,6 +85,8 @@ class Enemy {
 
     // Current health, clamped to [0, type max]
     private int health;
+    // Type preset max health plus any run-scaling bonus.
+    private int maxHealth;
 
     // Damage dealt when this enemy attacks (from type preset)
     private final int attack;
@@ -117,11 +119,21 @@ class Enemy {
      * mirroring the same spawn condition the Player uses.
      */
     public Enemy(EnemyType type, int row, int col) {
+        this(type, row, col, 0, 0);
+    }
+
+    /*
+     * Champion constructor with run-scaling bonuses (Dec 13 endless floors):
+     * max health and attack are the type presets plus the given bonuses, so
+     * deeper floors hit harder and soak more without new enemy types.
+     */
+    public Enemy(EnemyType type, int row, int col, int hpBonus, int attackBonus) {
         this.type = type;
         this.row = row;
         this.col = col;
-        this.health = type.getMaxHealth();
-        this.attack = type.getAttack();
+        this.maxHealth = type.getMaxHealth() + hpBonus;
+        this.health = this.maxHealth;
+        this.attack = type.getAttack() + attackBonus;
         this.hand = new ArrayList<>();
     }
 
@@ -258,8 +270,8 @@ class Enemy {
      */
     public void heal(int amount) {
         this.health += amount;
-        if (this.health > type.getMaxHealth()) {
-            this.health = type.getMaxHealth();
+        if (this.health > maxHealth) {
+            this.health = maxHealth;
         }
     }
 
@@ -568,7 +580,7 @@ class Enemy {
     // The highest-rank heart that fits the missing health without
     // overhealing, or null at full health or when no heart fits.
     private Card bestFittingHeart() {
-        int missing = type.getMaxHealth() - health;
+        int missing = maxHealth - health;
         if (missing <= 0) {
             return null;
         }

@@ -394,6 +394,16 @@ class Player {
     }
 
     /*
+     * Teleports the player to a tile with no tile effects and no AP cost.
+     * Package-private seam: GamePanel uses it to place the persisted player
+     * on the spawn cell when a new floor begins (Dec 13 endless run).
+     */
+    void setPosition(int newRow, int newCol) {
+        this.row = newRow;
+        this.col = newCol;
+    }
+
+    /*
      * Pushes the player one tile by (dRow, dCol) with no action-point cost. This
      * is the enemy Diamond shove seam: it clamps at board edges and tables (the
      * move simply does not happen when the destination is not walkable) and, on a

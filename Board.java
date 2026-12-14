@@ -13,9 +13,11 @@ class Board {
     // Number of rows and columns in the square board
     public static final int SIZE = 7;
 
-    // The four possible states a square can hold
+    // The five possible states a square can hold. STAIRS is the descent tile
+    // spawned when a floor clears (Dec 13 endless run): walkable, and the
+    // panel reads it to advance the run.
     public enum TileType {
-        FLOOR, TABLE, SPIKE, COIN
+        FLOOR, TABLE, SPIKE, COIN, STAIRS
     }
 
     // The 7x7 grid, indexed as grid[row][col]
@@ -58,8 +60,26 @@ class Board {
                 return TileType.SPIKE;
             case 'C':
                 return TileType.COIN;
+            case '>':
+                return TileType.STAIRS;
             default:
                 return TileType.FLOOR;
+        }
+    }
+
+    /*
+     * Turns every remaining COIN tile into plain FLOOR. Called the moment a
+     * floor clears: chips are a mid-fight risk/reward grab (Edward, Dec 13) -
+     * anything left on the felt when the champion falls is swept away, never
+     * vacuumed up for free afterwards.
+     */
+    public void sweepCoins() {
+        for (int row = 0; row < SIZE; row++) {
+            for (int col = 0; col < SIZE; col++) {
+                if (grid[row][col] == TileType.COIN) {
+                    grid[row][col] = TileType.FLOOR;
+                }
+            }
         }
     }
 
