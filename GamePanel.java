@@ -52,6 +52,9 @@ class GamePanel extends JPanel {
     // True while the between-stage shop screen is showing; in that state only
     // the 1-4 (buy) and ENTER (take the next table) keys are live.
     private boolean inShop = false;
+    // The H-key rules overlay (Dec 14): drawn over the game, all other input
+    // suspended while it is up.
+    private boolean inHelp = false;
 
     // True while the boot title screen is showing; in that state only ENTER is
     // live (it dismisses the title). The title appears once at boot; nothing
@@ -324,6 +327,17 @@ class GamePanel extends JPanel {
                     }
                     return;
                 }
+                // Rules overlay: H, Esc, or Enter closes it; everything else is
+                // suspended while it is up.
+                if (inHelp) {
+                    int code = e.getKeyCode();
+                    if (code == KeyEvent.VK_H || code == KeyEvent.VK_ESCAPE
+                            || code == KeyEvent.VK_ENTER) {
+                        inHelp = false;
+                        repaint();
+                    }
+                    return;
+                }
                 // Shop screen: only 1-4 (buy the perk at that index) and ENTER
                 // (take the next table) are live; everything else — including R
                 // and the grader skip — is ignored while the shop is showing.
@@ -430,6 +444,10 @@ class GamePanel extends JPanel {
                         break;
                     case KeyEvent.VK_ESCAPE:
                         selectedIndex = -1;
+                        break;
+                    case KeyEvent.VK_H:
+                        inHelp = true;
+                        repaint();
                         break;
                     default:
                         break;
@@ -1174,6 +1192,96 @@ class GamePanel extends JPanel {
         if (phase != GamePhase.Phase.PLAYING) {
             drawEndOverlay(g2d, w, h);
         }
+
+        // --- Rules overlay (H), topmost ---
+        if (inHelp) {
+            drawHelp(g2d, w, h);
+        }
+    }
+
+    /*
+     * Renders the H-key rules overlay ON TOP of the game: a dimming scrim and
+     * a felt panel in the existing palette with the complete rules reference -
+     * the four suits (including falloff, flank, slam, and dash), the table
+     * (spikes, the coin sweep, stairs), the turn economy, and the controls.
+     * This is the written-in-the-game half of rule teaching (the hover plates
+     * are the in-the-moment half). Static: no animation.
+     */
+    private void drawHelp(Graphics2D g, int w, int h) {
+        double s = scale;
+        g.setColor(new Color(0, 0, 0, 170));
+        g.fillRect(0, 0, w, h);
+
+        int panelW = (int) Math.round(760 * s);
+        int panelH = (int) Math.round(620 * s);
+        int px = (w - panelW) / 2;
+        int py = (h - panelH) / 2;
+        int arc = (int) Math.round(18 * s);
+
+        g.setColor(new Color(0x24, 0x5c, 0x26));
+        g.fillRoundRect(px, py, panelW, panelH, arc, arc);
+        g.setColor(CARD_BACK_ACCENT);
+        g.setStroke(new BasicStroke(Math.max(2f, (float) (3 * s))));
+        g.drawRoundRect(px, py, panelW, panelH, arc, arc);
+        g.setStroke(new BasicStroke(1f));
+
+        Color text = Color.decode("#ffe9b3");
+        Color head = Color.decode("#ffd166");
+        int pad = (int) Math.round(36 * s);
+
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (28 * s))));
+        FontMetrics fm = g.getFontMetrics();
+        g.setColor(text);
+        String title = "HOW TO PLAY";
+        int ty = py + (int) Math.round(56 * s);
+        g.drawString(title, (w - fm.stringWidth(title)) / 2, ty);
+
+        Font headFont = g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (17 * s)));
+        Font lineFont = g.getFont().deriveFont(Font.PLAIN, Math.max(MIN_FONT, (float) (15 * s)));
+        int headH = (int) Math.round(26 * s);
+        int lineH = (int) Math.round(21 * s);
+        int y = ty + (int) Math.round(30 * s);
+
+        String[][] sections = {
+            {"THE SUITS",
+                "SPADES - melee, full value. From BEHIND its facing: +2 (FLANK).",
+                "CLUBS - ranged along row/column: farther = stronger (max at 4 tiles).",
+                "HEARTS - heal the card's value, never past your max HP.",
+                "DIAMONDS - adjacent: shove (tier damage; +2 SLAM if it can't move).",
+                "          distant: DASH up to 2 tiles toward the enemy."},
+            {"THE TABLE",
+                "Spikes deal 3 to whoever enters. Coins are +1 chip - but the",
+                "house sweeps leftover coins the moment the floor clears.",
+                "Clear the champion and the STAIRS open at the top: descend."},
+            {"THE TURN",
+                "3 AP per turn: a step, a card, or a cycle each cost 1.",
+                "You draw 2 at the start of your turn; enemies draw too.",
+                "Watch facing - a melee hit from behind deals +2 TO EITHER SIDE."},
+            {"CONTROLS",
+                "ARROWS/WASD move - 1-5 select - SPACE play - X cycle - ENTER end turn",
+                "CLICK walks a path, selects a card, or plays the selected card",
+                "RIGHT-CLICK a card cycles it - ESC clears the selection",
+                "R forfeits the run - 0 skips the fight"}
+        };
+        for (String[] section : sections) {
+            g.setFont(headFont);
+            g.setColor(head);
+            g.drawString(section[0], px + pad, y);
+            y += headH - (int) Math.round(6 * s);
+            g.setFont(lineFont);
+            g.setColor(text);
+            for (int i = 1; i < section.length; i++) {
+                g.drawString(section[i], px + pad, y);
+                y += lineH;
+            }
+            y += (int) Math.round(8 * s);
+        }
+
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (15 * s))));
+        fm = g.getFontMetrics();
+        g.setColor(text);
+        String footer = "H / ESC / ENTER - back to the table";
+        g.drawString(footer, (w - fm.stringWidth(footer)) / 2, py + panelH - (int) Math.round(24 * s));
     }
 
     /*
@@ -1236,7 +1344,8 @@ class GamePanel extends JPanel {
             "R - forfeit the run",
             "0 - skip the fight",
             "CLICK - walk / select / play",
-            "RIGHT-CLICK a card - cycle it"
+            "RIGHT-CLICK a card - cycle it",
+            "H - how to play"
         };
         int ky = suitY + (int) Math.round(80 * s);
         int keyLineH = (int) Math.round(28 * s);
@@ -1721,7 +1830,8 @@ class GamePanel extends JPanel {
      */
     private void updateHover(int mx, int my) {
         int idx = -1;
-        if (!inTitle && !inShop && phase == GamePhase.Phase.PLAYING && !enemyTurnActive) {
+        if (!inTitle && !inShop && !inHelp && phase == GamePhase.Phase.PLAYING
+                && !enemyTurnActive) {
             idx = handIndexAt(mx, my);
         }
         if (idx != hoverCardIndex) {
@@ -1776,6 +1886,11 @@ class GamePanel extends JPanel {
      * mirrors X on the selection); RIGHT anywhere else clears the selection.
      */
     private void handleMousePress(int mx, int my, int button) {
+        if (inHelp) {
+            inHelp = false;
+            repaint();
+            return;
+        }
         if (inTitle || inShop || phase != GamePhase.Phase.PLAYING || enemyTurnActive
                 || player == null) {
             return;
@@ -1872,12 +1987,15 @@ class GamePanel extends JPanel {
         switch (card.getSuit()) {
             case SPADES:
                 int spadeDamage = CardEffects.meleeDamage(card);
-                if (CardEffects.isFlanked(enemy.getRow(), enemy.getCol(), enemy.getFacing(),
-                        player.getRow(), player.getCol())) {
+                boolean flanked = CardEffects.isFlanked(enemy.getRow(), enemy.getCol(),
+                        enemy.getFacing(), player.getRow(), player.getCol());
+                if (flanked) {
                     spadeDamage += CardEffects.FLANK_BONUS;
                 }
+                // Naming the bonus on the plate is how the game teaches the
+                // rule (Dec 14): the number changes and the tag says why.
                 drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
-                        Integer.toString(spadeDamage));
+                        flanked ? spadeDamage + " FLANK" : Integer.toString(spadeDamage));
                 break;
             case CLUBS:
                 drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
@@ -1913,7 +2031,7 @@ class GamePanel extends JPanel {
                 int tier = CardEffects.shoveTier(card.getRank());
                 String label;
                 if (landR == enemy.getRow() && landC == enemy.getCol()) {
-                    label = tier + "+" + CardEffects.WALL_SLAM_BONUS; // pinned: slam
+                    label = tier + "+" + CardEffects.WALL_SLAM_BONUS + " SLAM"; // pinned
                 } else if (board.getTile(landR, landC) == Board.TileType.SPIKE) {
                     label = tier + "+" + Player.SPIKE_DAMAGE;
                 } else {
