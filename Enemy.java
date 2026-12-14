@@ -464,7 +464,14 @@ class Enemy {
         if (manhattan(player) != 1 || actionPoints < 1) {
             return false;
         }
-        player.takeDamage(attack);
+        // Flanking is symmetric (Dec 14): punching from behind the player's
+        // facing deals +2, same as the player's spades from behind ours.
+        int damage = attack;
+        if (CardEffects.isFlanked(player.getRow(), player.getCol(), player.getFacing(),
+                this.row, this.col)) {
+            damage += CardEffects.FLANK_BONUS;
+        }
+        player.takeDamage(damage);
         actionPoints -= 1;
         return true;
     }

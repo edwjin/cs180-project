@@ -45,6 +45,50 @@ class CardEffects {
     }
 
     /*
+     * Flanking (Dec 14 positioning bundle): a melee attack made from the tile
+     * the defender's facing points AWAY from deals +2. Symmetric by design
+     * (Edward: rules must not differ between player and enemy) - the player's
+     * spades flank the enemy, and enemy punches and spades flank the player.
+     */
+    public static final int FLANK_BONUS = 2;
+
+    // A shove that cannot move its target (table, edge, or void behind it)
+    // slams it into the blocker for +2. Also symmetric.
+    public static final int WALL_SLAM_BONUS = 2;
+
+    // Player-facing overload.
+    public static boolean isFlanked(int defRow, int defCol, Player.Facing facing,
+                                    int attRow, int attCol) {
+        int[] v = vectorFor(facing);
+        return attRow == defRow - v[0] && attCol == defCol - v[1];
+    }
+
+    // Enemy-facing overload.
+    public static boolean isFlanked(int defRow, int defCol, Enemy.Facing facing,
+                                    int attRow, int attCol) {
+        int[] v = vectorFor(facing);
+        return attRow == defRow - v[0] && attCol == defCol - v[1];
+    }
+
+    private static int[] vectorFor(Player.Facing facing) {
+        switch (facing) {
+            case UP: return new int[] {-1, 0};
+            case DOWN: return new int[] {1, 0};
+            case LEFT: return new int[] {0, -1};
+            default: return new int[] {0, 1};
+        }
+    }
+
+    private static int[] vectorFor(Enemy.Facing facing) {
+        switch (facing) {
+            case UP: return new int[] {-1, 0};
+            case DOWN: return new int[] {1, 0};
+            case LEFT: return new int[] {0, -1};
+            default: return new int[] {0, 1};
+        }
+    }
+
+    /*
      * Ranged (Clubs) falloff formula: max(1, rank - (4 - min(distance, 4))).
      * Public static helper so the player card path and the enemy AI share the
      * single source of truth for the value (no formula duplication). Pure: takes
@@ -93,9 +137,11 @@ class CardEffects {
             case CLUBS:
                 return sharesRowOrColumn(player, enemy);
             case HEARTS:
-                return player.getHealth() < Player.MAX_HEALTH;
+                return player.getHealth() < player.getMaxHealth();
             case DIAMONDS:
-                return isOrthogonallyAdjacent(player, enemy);
+                // Adjacent = shove; distant = dash toward the enemy (Dec 14).
+                return isOrthogonallyAdjacent(player, enemy)
+                        || dashStepToward(player, enemy, board) != null;
             default:
                 return false;
         }
@@ -180,7 +226,12 @@ class CardEffects {
 
         switch (card.getSuit()) {
             case SPADES:
-                enemy.takeDamage(meleeDamage(card));
+                int spadeDamage = meleeDamage(card);
+                if (isFlanked(enemy.getRow(), enemy.getCol(), enemy.getFacing(),
+                        player.getRow(), player.getCol())) {
+                    spadeDamage += FLANK_BONUS;
+                }
+                enemy.takeDamage(spadeDamage);
                 break;
             case CLUBS:
                 enemy.takeDamage(rangedFalloff(card.getRank(), tileDistance(player, enemy),
@@ -190,7 +241,11 @@ class CardEffects {
                 player.heal(card.getRank());
                 break;
             case DIAMONDS:
-                applyShove(card, player, enemy, board);
+                if (isOrthogonallyAdjacent(player, enemy)) {
+                    applyShove(card, player, enemy, board);
+                } else {
+                    applyDash(player, enemy, board);
+                }
                 break;
             default:
                 break;
@@ -237,11 +292,111 @@ class CardEffects {
             moved = true;
         }
 
+        // Wall slam: a shove that cannot move the target at all (table, edge,
+        // or void behind it) slams it into the blocker for +2.
         int damage = shoveTier(card.getRank());
-        if (moved && board.getTile(enemy.getRow(), enemy.getCol()) == Board.TileType.SPIKE) {
+        if (!moved) {
+            damage += WALL_SLAM_BONUS;
+        } else if (board.getTile(enemy.getRow(), enemy.getCol()) == Board.TileType.SPIKE) {
             damage += Player.SPIKE_DAMAGE;
         }
         enemy.takeDamage(damage);
+    }
+
+    /*
+     * Diamond dash: up to 2 tiles toward the enemy (larger-gap axis first,
+     * row wins ties, the enemy's tile is never entered), collecting coins and
+     * taking spike damage per step. Movement only - no damage.
+     */
+    private static void applyDash(Player player, Enemy enemy, Board board) {
+        for (int i = 0; i < 2; i++) {
+            int[] step = dashStepToward(player, enemy, board);
+            if (step == null) {
+                return;
+            }
+            int beforeRow = player.getRow();
+            int beforeCol = player.getCol();
+            player.dashStep(board, step[0], step[1], enemy);
+            if (player.getRow() == beforeRow && player.getCol() == beforeCol) {
+                return; // the step was blocked after all; stop
+            }
+        }
+    }
+
+    /*
+     * Pure: the tile a diamond dash from the current position would end on
+     * (up to maxSteps greedy steps toward the enemy). Preview-only: no
+     * mutation, so the hover can show the landing before the card is played.
+     */
+    static int[] dashLanding(Player player, Enemy enemy, Board board, int maxSteps) {
+        int r = player.getRow();
+        int c = player.getCol();
+        for (int i = 0; i < maxSteps; i++) {
+            if (Math.abs(enemy.getRow() - r) + Math.abs(enemy.getCol() - c) <= 1) {
+                break;
+            }
+            int dRow = Integer.signum(enemy.getRow() - r);
+            int dCol = Integer.signum(enemy.getCol() - c);
+            int rowGap = Math.abs(enemy.getRow() - r);
+            int colGap = Math.abs(enemy.getCol() - c);
+            int[][] order = (rowGap >= colGap)
+                    ? new int[][] {{dRow, 0}, {0, dCol}}
+                    : new int[][] {{0, dCol}, {dRow, 0}};
+            boolean stepped = false;
+            for (int[] d : order) {
+                if (d[0] == 0 && d[1] == 0) {
+                    continue;
+                }
+                int nr = r + d[0];
+                int nc = c + d[1];
+                if (nr == enemy.getRow() && nc == enemy.getCol()) {
+                    continue;
+                }
+                if (board.isWalkable(nr, nc)) {
+                    r = nr;
+                    c = nc;
+                    stepped = true;
+                    break;
+                }
+            }
+            if (!stepped) {
+                break;
+            }
+        }
+        return new int[] {r, c};
+    }
+
+    /*
+     * The first dash step toward the enemy, or null when none exists
+     * (adjacent, aligned-gap fully blocked, or already on top of the enemy).
+     * Shared by isPlayable (a distant diamond is playable exactly when a dash
+     * step exists) and applyDash.
+     */
+    private static int[] dashStepToward(Player player, Enemy enemy, Board board) {
+        if (tileDistance(player, enemy) <= 1) {
+            return null;
+        }
+        int dRow = Integer.signum(enemy.getRow() - player.getRow());
+        int dCol = Integer.signum(enemy.getCol() - player.getCol());
+        int rowGap = Math.abs(enemy.getRow() - player.getRow());
+        int colGap = Math.abs(enemy.getCol() - player.getCol());
+        int[][] order = (rowGap >= colGap)
+                ? new int[][] {{dRow, 0}, {0, dCol}}
+                : new int[][] {{0, dCol}, {dRow, 0}};
+        for (int[] d : order) {
+            if (d[0] == 0 && d[1] == 0) {
+                continue;
+            }
+            int nr = player.getRow() + d[0];
+            int nc = player.getCol() + d[1];
+            if (nr == enemy.getRow() && nc == enemy.getCol()) {
+                continue; // never dash onto the enemy's tile
+            }
+            if (board.isWalkable(nr, nc)) {
+                return d;
+            }
+        }
+        return null;
     }
 
     /*
@@ -257,7 +412,12 @@ class CardEffects {
     public static void playAgainstPlayer(Card card, Enemy enemy, Player player, Board board) {
         switch (card.getSuit()) {
             case SPADES:
-                player.takeDamage(meleeDamage(card));
+                int spadeDamage = meleeDamage(card);
+                if (isFlanked(player.getRow(), player.getCol(), player.getFacing(),
+                        enemy.getRow(), enemy.getCol())) {
+                    spadeDamage += FLANK_BONUS;
+                }
+                player.takeDamage(spadeDamage);
                 break;
             case CLUBS:
                 player.takeDamage(rangedFalloff(card.getRank(), tileDistance(player, enemy)));
@@ -266,10 +426,17 @@ class CardEffects {
                 enemy.heal(card.getRank());
                 break;
             case DIAMONDS:
-                int dRow = Integer.signum(player.getRow() - enemy.getRow());
-                int dCol = Integer.signum(player.getCol() - enemy.getCol());
-                player.push(board, dRow, dCol);
-                player.takeDamage(shoveTier(card.getRank()));
+                int dRowP = Integer.signum(player.getRow() - enemy.getRow());
+                int dColP = Integer.signum(player.getCol() - enemy.getCol());
+                int pbr = player.getRow();
+                int pbc = player.getCol();
+                player.push(board, dRowP, dColP);
+                boolean playerMoved = player.getRow() != pbr || player.getCol() != pbc;
+                int shoveDamage = shoveTier(card.getRank());
+                if (!playerMoved) {
+                    shoveDamage += WALL_SLAM_BONUS; // slammed into the blocker
+                }
+                player.takeDamage(shoveDamage);
                 break;
             default:
                 break;

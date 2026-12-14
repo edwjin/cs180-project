@@ -123,7 +123,9 @@ class ChargeTest {
         // Lands adjacent at (1,3), then attacks (1 AP): ends the turn adjacent.
         assertEquals(1, enemy.getRow());
         assertEquals(3, enemy.getCol());
-        assertEquals(15, player.getHealth());
+        // Amended Dec 14 (symmetric flanking): the player default-faces DOWN,
+        // so the punch from (1,3) - the tile above (2,3) - is a flank: 5+2.
+        assertEquals(13, player.getHealth());
         // 3 - 1 charge - 1 attack = 1 AP left.
         assertEquals(1, enemy.getActionPoints());
     }
@@ -327,7 +329,9 @@ class ChargeTest {
 
         assertEquals(1, enemy.getRow());
         assertEquals(0, enemy.getCol());
-        assertEquals(15, player.getHealth());
+        // Amended Dec 14 (symmetric flanking): punch from above a DOWN-facing
+        // player is a flank: 5+2 = 7 damage.
+        assertEquals(13, player.getHealth());
         // 3 - 1 charge - 1 attack = 1 AP left.
         assertEquals(1, enemy.getActionPoints());
     }

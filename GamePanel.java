@@ -197,11 +197,13 @@ class GamePanel extends JPanel {
     // eased visual positions. Aged on the 64ms repaint tick, alpha = the
     // remaining-life fraction, all drawing clipped to the board rectangle.
     private static final int FX_TICK_MS = 64;      // matches the repaint timer
-    private static final int FX_SLASH_MS = 280;
-    private static final int FX_CLUB_MS = 260;
-    private static final int FX_SHOVE_MS = 300;
-    private static final int FX_HEAL_MS = 350;
-    private static final int FX_CHIP_MS = 260;
+    // Edward playtest note (Dec 14): attack FX were too fast to read. These
+    // ran 260-350ms; now roughly double, so the suit glyph actually travels.
+    private static final int FX_SLASH_MS = 520;
+    private static final int FX_CLUB_MS = 620;
+    private static final int FX_SHOVE_MS = 560;
+    private static final int FX_HEAL_MS = 700;
+    private static final int FX_CHIP_MS = 620;
     private static final Color FX_CREAM = Color.decode("#ffe9b3");
     private static final Color FX_RED = Color.decode("#ff4d4d");
     private static final Color FX_HEAL_GREEN = Color.decode("#4dff88");
@@ -300,7 +302,7 @@ class GamePanel extends JPanel {
         });
         addMouseListener(new MouseAdapter() {
             public void mousePressed(MouseEvent e) {
-                handleBoardClick(e.getX(), e.getY());
+                handleMousePress(e.getX(), e.getY(), e.getButton());
             }
         });
 
@@ -425,6 +427,9 @@ class GamePanel extends JPanel {
                         break;
                     case KeyEvent.VK_X:
                         handleCycle();
+                        break;
+                    case KeyEvent.VK_ESCAPE:
+                        selectedIndex = -1;
                         break;
                     default:
                         break;
@@ -771,6 +776,7 @@ class GamePanel extends JPanel {
         spawnPlayerCardFx(selected, pr, pc, er, ec);
         selectedIndex = -1;
         checkOutcome();
+        checkStairs(); // a diamond dash can end on the descent tile
     }
 
     /*
@@ -1228,7 +1234,9 @@ class GamePanel extends JPanel {
             "X - cycle a card (1 AP)",
             "ENTER - end your turn",
             "R - forfeit the run",
-            "0 - skip the fight"
+            "0 - skip the fight",
+            "CLICK - walk / select / play",
+            "RIGHT-CLICK a card - cycle it"
         };
         int ky = suitY + (int) Math.round(80 * s);
         int keyLineH = (int) Math.round(28 * s);
@@ -1713,22 +1721,8 @@ class GamePanel extends JPanel {
      */
     private void updateHover(int mx, int my) {
         int idx = -1;
-        if (!inTitle && !inShop && phase == GamePhase.Phase.PLAYING && !enemyTurnActive
-                && player != null && cardW > 0) {
-            List<Card> hand = player.getHand();
-            if (!hand.isEmpty()) {
-                int total = hand.size() * cardW + (hand.size() - 1) * cardGap;
-                int startX = (lastW - total) / 2;
-                int topY = lastH - stripH + (stripH - cardH) / 2;
-                int raise = Math.max(2, (int) Math.round(SELECT_RAISE * scale));
-                if (my >= topY - raise && my <= topY + cardH && mx >= startX) {
-                    int rel = mx - startX;
-                    int i = rel / (cardW + cardGap);
-                    if (i < hand.size() && rel % (cardW + cardGap) <= cardW) {
-                        idx = i;
-                    }
-                }
-            }
+        if (!inTitle && !inShop && phase == GamePhase.Phase.PLAYING && !enemyTurnActive) {
+            idx = handIndexAt(mx, my);
         }
         if (idx != hoverCardIndex) {
             hoverCardIndex = idx;
@@ -1775,11 +1769,42 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Click-to-move: a press on the hovered board tile turns the preview path
-     * into the walk queue; the 64ms tick then walks it one step at a time so
-     * the slide easing stays visible. Clicks anywhere else do nothing.
+     * Full click play (Dec 14): LEFT on a hand card toggles its selection
+     * (mirrors 1-5); LEFT on the board with a card selected plays it (same
+     * as SPACE); LEFT on a reachable board tile with nothing selected walks
+     * the preview path. RIGHT on a hand card cycles it (seamless ditching,
+     * mirrors X on the selection); RIGHT anywhere else clears the selection.
      */
-    private void handleBoardClick(int mx, int my) {
+    private void handleMousePress(int mx, int my, int button) {
+        if (inTitle || inShop || phase != GamePhase.Phase.PLAYING || enemyTurnActive
+                || player == null) {
+            return;
+        }
+        int handIdx = handIndexAt(mx, my);
+        if (button == MouseEvent.BUTTON3) {
+            if (handIdx >= 0) {
+                player.cycle(deck, handIdx);
+            } else {
+                selectedIndex = -1;
+            }
+            repaint();
+            return;
+        }
+        if (button != MouseEvent.BUTTON1) {
+            return;
+        }
+        if (handIdx >= 0) {
+            handleSelect(handIdx);
+            repaint();
+            return;
+        }
+        if (selectedIndex >= 0) {
+            handlePlay();
+            repaint();
+            return;
+        }
+        // Click-to-move: a press on the hovered board tile turns the preview
+        // path into the walk queue; the 64ms tick walks it one step at a time.
         if (previewPath == null || hoverTileR < 0 || walkQueue != null) {
             return;
         }
@@ -1792,6 +1817,30 @@ class GamePanel extends JPanel {
             hoverTileC = -1;
             repaint();
         }
+    }
+
+    // The hand card index under the mouse, or -1 (same geometry as drawHand).
+    private int handIndexAt(int mx, int my) {
+        if (player == null || cardW <= 0) {
+            return -1;
+        }
+        List<Card> hand = player.getHand();
+        if (hand.isEmpty()) {
+            return -1;
+        }
+        int total = hand.size() * cardW + (hand.size() - 1) * cardGap;
+        int startX = (lastW - total) / 2;
+        int topY = lastH - stripH + (stripH - cardH) / 2;
+        int raise = Math.max(2, (int) Math.round(SELECT_RAISE * scale));
+        if (my < topY - raise || my > topY + cardH || mx < startX) {
+            return -1;
+        }
+        int rel = mx - startX;
+        int i = rel / (cardW + cardGap);
+        if (i < hand.size() && rel % (cardW + cardGap) <= cardW) {
+            return i;
+        }
+        return -1;
     }
 
     // The card the preview system is showing: the selection wins, else hover.
@@ -1822,8 +1871,13 @@ class GamePanel extends JPanel {
         }
         switch (card.getSuit()) {
             case SPADES:
+                int spadeDamage = CardEffects.meleeDamage(card);
+                if (CardEffects.isFlanked(enemy.getRow(), enemy.getCol(), enemy.getFacing(),
+                        player.getRow(), player.getCol())) {
+                    spadeDamage += CardEffects.FLANK_BONUS;
+                }
                 drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
-                        Integer.toString(CardEffects.meleeDamage(card)));
+                        Integer.toString(spadeDamage));
                 break;
             case CLUBS:
                 drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
@@ -1836,6 +1890,12 @@ class GamePanel extends JPanel {
                 drawNumberPlate(g, gx, gy, cell, player.getRow(), player.getCol(), "+" + heal);
                 break;
             case DIAMONDS:
+                if (CardEffects.tileDistance(player, enemy) > 1) {
+                    // Distant diamond = dash: show the landing tile.
+                    int[] landing = CardEffects.dashLanding(player, enemy, board, 2);
+                    drawNumberPlate(g, gx, gy, cell, landing[0], landing[1], "DASH");
+                    break;
+                }
                 // Simulate the push (HEAVY_SHOVE included) to the resting tile.
                 int dRow = Integer.signum(enemy.getRow() - player.getRow());
                 int dCol = Integer.signum(enemy.getCol() - player.getCol());
@@ -1851,9 +1911,14 @@ class GamePanel extends JPanel {
                     landC = nc;
                 }
                 int tier = CardEffects.shoveTier(card.getRank());
-                String label = (board.getTile(landR, landC) == Board.TileType.SPIKE)
-                        ? tier + "+" + Player.SPIKE_DAMAGE
-                        : Integer.toString(tier);
+                String label;
+                if (landR == enemy.getRow() && landC == enemy.getCol()) {
+                    label = tier + "+" + CardEffects.WALL_SLAM_BONUS; // pinned: slam
+                } else if (board.getTile(landR, landC) == Board.TileType.SPIKE) {
+                    label = tier + "+" + Player.SPIKE_DAMAGE;
+                } else {
+                    label = Integer.toString(tier);
+                }
                 drawNumberPlate(g, gx, gy, cell, landR, landC, label);
                 break;
             default:

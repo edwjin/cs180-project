@@ -451,6 +451,26 @@ class Player {
     }
 
     /*
+     * One diamond-dash step (Dec 14): like move() but with no AP cost - the
+     * dash is paid for by the card's play. Facing updates, the enemy's tile
+     * blocks, and coins/spikes apply per tile entered. Package-private: only
+     * the CardEffects diamond path uses it.
+     */
+    void dashStep(Board board, int dRow, int dCol, Enemy enemy) {
+        setFacingFromDelta(dRow, dCol);
+        int newRow = row + dRow;
+        int newCol = col + dCol;
+        if (enemy != null && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+            return;
+        }
+        if (board.isWalkable(newRow, newCol)) {
+            this.row = newRow;
+            this.col = newCol;
+            applyEnteredTileEffects(board, newRow, newCol);
+        }
+    }
+
+    /*
      * Teleports the player to a tile with no tile effects and no AP cost.
      * Package-private seam: GamePanel uses it to place the persisted player
      * on the spawn cell when a new floor begins (Dec 13 endless run).

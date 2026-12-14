@@ -190,6 +190,7 @@ class CardEffectsTest {
     }
 
     // A shove into a wall (table) deals damage without moving the enemy.
+    // Amended Dec 14 (wall slam): a fully blocked shove now slams for +2.
     @Test
     void shoveIntoBlockedTileDealsDamageWithoutMoving() {
         Board board = new Board();
@@ -200,7 +201,7 @@ class CardEffectsTest {
         CardEffects.play(player.getHand().get(0), player, enemy, board, new Deck(new Random(11)));
 
         assertEquals(4, enemy.getCol()); // did not move (knockback blocked)
-        assertEquals(30 - 2, enemy.getHealth());
+        assertEquals(30 - 2 - CardEffects.WALL_SLAM_BONUS, enemy.getHealth()); // tier 2 + slam 2
     }
 
     // A shove onto a spike deals the tier damage plus the 3 spike damage.
@@ -276,15 +277,24 @@ class CardEffectsTest {
         assertTrue(CardEffects.isPlayable(heart, hurt, enemy, board));
     }
 
-    // Diamonds are playable only against an orthogonally adjacent enemy.
+    // Diamonds are playable adjacent (shove) or whenever a dash step toward
+    // the enemy exists (Dec 14 diamond dash - amended from adjacency-only).
     @Test
-    void isPlayableDiamondsNeedsOrthogonalAdjacency() {
+    void isPlayableDiamondsShoveOrDash() {
         Board board = new Board();
         Player player = playerWith();
         Card diamond = new Card(Card.Suit.DIAMONDS, 5);
 
         assertTrue(CardEffects.isPlayable(diamond, player, new Enemy(Enemy.EnemyType.BOUNCER, 6, 3), board));
-        assertFalse(CardEffects.isPlayable(diamond, player, new Enemy(Enemy.EnemyType.BOUNCER, 4, 4), board));
+        // Distant with an open line: the dash makes it playable.
+        assertTrue(CardEffects.isPlayable(diamond, player, new Enemy(Enemy.EnemyType.BOUNCER, 4, 4), board));
+        // Distant but boxed in by tables: no shove, no dash step, not playable.
+        Board boxed = new Board();
+        boxed.setTile(4, 3, Board.TileType.TABLE);
+        boxed.setTile(6, 3, Board.TileType.TABLE);
+        boxed.setTile(5, 2, Board.TileType.TABLE);
+        boxed.setTile(5, 4, Board.TileType.TABLE);
+        assertFalse(CardEffects.isPlayable(diamond, player, new Enemy(Enemy.EnemyType.BOUNCER, 1, 3), boxed));
     }
 
     // isPlayable ignores action points (it reports the suit situation only).

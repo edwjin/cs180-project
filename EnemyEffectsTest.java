@@ -102,7 +102,8 @@ class EnemyEffectsTest {
         assertEquals(Player.MAX_HEALTH - 1, player.getHealth());
     }
 
-    // A wall-blocked diamond still deals the tier damage to the player.
+    // A wall-blocked diamond still deals damage without moving the player.
+    // Amended Dec 14 (wall slam, symmetric): fully blocked now slams for +2.
     @Test
     void blockedDiamondStillDealsTierDamage() {
         Board board = new Board();
@@ -116,7 +117,7 @@ class EnemyEffectsTest {
         // Player did not move (push blocked by table).
         assertEquals(5, player.getRow());
         assertEquals(5, player.getCol());
-        // But still took the tier damage.
-        assertEquals(Player.MAX_HEALTH - 2, player.getHealth());
+        // Tier 2 + wall slam 2.
+        assertEquals(Player.MAX_HEALTH - 2 - CardEffects.WALL_SLAM_BONUS, player.getHealth());
     }
 }
