@@ -405,9 +405,10 @@ class CardEffects {
      * the full rank to the player (melee), Clubs deal rangedFalloff at the
      * current tile distance, Hearts heal the enemy (clamped at its type max),
      * and Diamonds shove the player one tile directly away from the enemy via
-     * the package-private Player.push seam, always dealing the shoveTier damage
-     * even when the push is blocked. Spike damage on landing is handled inside
-     * push itself; this method does not reimplement it.
+     * the package-private Player.push seam, dealing the shoveTier damage - plus
+     * the wall-slam bonus when the push cannot move the player at all (Dec 14).
+     * Spike damage on landing is handled inside push itself; this method does
+     * not reimplement it.
      */
     public static void playAgainstPlayer(Card card, Enemy enemy, Player player, Board board) {
         switch (card.getSuit()) {

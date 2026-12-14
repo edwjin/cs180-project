@@ -513,6 +513,9 @@ class GamePanel extends JPanel {
         // all three reset their card flags and draw 2 capped, not just the
         // Dealer.
         hoverCardIndex = -1; // input locks during the enemy turn
+        hoverTileR = -1;
+        hoverTileC = -1;
+        previewPath = null;
         enemy.beginCardTurn();
         enemy.drawUpTo(deck);
         if (enemy.getType() == Enemy.EnemyType.SLINGER) {
@@ -793,6 +796,7 @@ class GamePanel extends JPanel {
         CardEffects.playFromHand(player, enemy, board, deck, selectedIndex);
         spawnPlayerCardFx(selected, pr, pc, er, ec);
         selectedIndex = -1;
+        walkQueue = null; // a diamond dash can move the player mid-queue
         checkOutcome();
         checkStairs(); // a diamond dash can end on the descent tile
     }
@@ -967,6 +971,7 @@ class GamePanel extends JPanel {
         enemy.dealInitialHand(deck);
         clearHandled = false;
         stageMessage = null;
+        inHelp = false;
         selectedIndex = -1;
         phase = GamePhase.Phase.PLAYING;
         // Snap the eased visual positions to spawn on the next paint.
@@ -1098,7 +1103,7 @@ class GamePanel extends JPanel {
 
         // --- Top-strip left labels: stage counter above, turn indicator below,
         //     recentered together as a two-row group within the strip ---
-        drawStageIndicator(g2d, w);
+        drawStageIndicator(g2d);
         drawTurnIndicator(g2d, w);
 
         // Cache the layout so the 64ms tick can ease the visual positions, and
@@ -1182,6 +1187,10 @@ class GamePanel extends JPanel {
 
         // --- Top strip: enemy face-down hand cards, enemy HP/AP bars (right) ---
         drawEnemyHand(g2d, w);
+
+        // The clear banner floats over the top edge of the board area, drawn
+        // AFTER the enemy hand so the cards can never cover it.
+        drawClearBanner(g2d, w);
         drawEnemyStats(g2d, w, h);
 
         // --- Bottom strip: hand cards centered, draw pile on the right ---
@@ -1447,19 +1456,10 @@ class GamePanel extends JPanel {
      * a clear banner is up (stageMessage), it is drawn centered in the strip.
      * Read-only: no state changes.
      */
-    private void drawStageIndicator(Graphics2D g, int w) {
+    private void drawStageIndicator(Graphics2D g) {
         g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
         FontMetrics fm = g.getFontMetrics();
         String label = "FLOOR " + currentStage;
-        if (stageMessage != null) {
-            g.setColor(new Color(0, 0, 0, 90));
-            int mw = fm.stringWidth(stageMessage) + 24;
-            g.fillRoundRect((w - mw) / 2, (stripH - (fm.getHeight() + 16)) / 2, mw,
-                    fm.getHeight() + 16, 12, 12);
-            g.setColor(Color.decode("#ffe9b3"));
-            g.drawString(stageMessage, (w - fm.stringWidth(stageMessage)) / 2,
-                    stripH / 2 + fm.getAscent() / 2 - 1);
-        }
         int sx = 34;
 
         // The two top-strip labels share one vertically recentered group: the
@@ -1527,6 +1527,15 @@ class GamePanel extends JPanel {
         Color fill = CardEffects.isPlayable(selected, player, enemy, board)
                 ? ZONE_PLAYABLE
                 : ZONE_UNPLAYABLE;
+        if (selected.getSuit() == Card.Suit.DIAMONDS
+                && CardEffects.tileDistance(player, enemy) > 1) {
+            // A distant diamond dashes: highlight the landing tile, not the
+            // (now stale) adjacency ring from affectedTiles.
+            int[] landing = CardEffects.dashLanding(player, enemy, board, 2);
+            g.setColor(fill);
+            g.fillRect(gx + landing[1] * cell, gy + landing[0] * cell, cell, cell);
+            return;
+        }
         for (int[] tile : CardEffects.affectedTiles(selected, player, board)) {
             g.setColor(fill);
             g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
@@ -1649,6 +1658,28 @@ class GamePanel extends JPanel {
      * over the rightmost card until the next play replaces it (linger), so a
      * played card is never on screen for less than a full beat.
      */
+    /*
+     * Draws the post-clear banner ("TABLE CLEARED ... TAKE THE STAIRS") as a
+     * dark plate with light-gold text, centered horizontally just below the
+     * top strip - out of the enemy hand's territory. Read-only.
+     */
+    private void drawClearBanner(Graphics2D g, int w) {
+        if (stageMessage == null) {
+            return;
+        }
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (17 * scale))));
+        FontMetrics fm = g.getFontMetrics();
+        int mw = fm.stringWidth(stageMessage) + 28;
+        int mh = fm.getHeight() + 14;
+        int mx = (w - mw) / 2;
+        int my = stripH + (int) Math.round(6 * scale);
+        g.setColor(new Color(0, 0, 0, 150));
+        g.fillRoundRect(mx, my, mw, mh, 12, 12);
+        g.setColor(Color.decode("#ffe9b3"));
+        g.drawString(stageMessage, (w - fm.stringWidth(stageMessage)) / 2,
+                my + (mh + fm.getAscent()) / 2 - 3);
+    }
+
     private void drawEnemyHand(Graphics2D g, int w) {
         int count = enemy.getHandCount();
         if (count == 0) {
@@ -1865,8 +1896,11 @@ class GamePanel extends JPanel {
                 if (!full.isEmpty()) {
                     int ap = player.getActionPoints();
                     path = full.size() <= ap ? full : full.subList(0, ap);
-                    tr = r;
-                    tc = c;
+                    // The click target is the plate tile (the path's end),
+                    // which may be short of the hovered tile when AP runs out.
+                    int[] end = path.get(path.size() - 1);
+                    tr = end[0];
+                    tc = end[1];
                 }
             }
         }
