@@ -40,7 +40,7 @@ This is the right size because it changes gameplay and user decisions in each le
 | Win and lose screens | levels 1 + 2 win -> win message and payout; lose -> "YOU BUST" screen; level 3 win -> "YOU BEAT THE HOUSE" screen (win game) |
 | Restart without closing | R key: if mid-run, restarts level; after final win or loss, resets everything and goes back to title screen |
 | Statuses visible | HP; coins; AP; STAGE n/3 on left sidebar |
-| Player controls | WASD/arrows; 1 tile per AP; tables and grid edges block player |
+| Player controls | Arrows; 1 tile per AP; tables and grid edges block player |
 | Opponents | Bouncer, charge and close up fighting; Slinger, snipe and run away; Dealer plays the shared deck |
 | Things in world | tables block movement; spikes deal 3 damage; chips used in the shop |
 | Stages | 1-3; each has own layout and enemy; press 0 to defeat current enemy (grader skip key) |
