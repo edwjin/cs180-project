@@ -928,7 +928,7 @@ class GamePanel extends JPanel {
         // dimmed to gray.
         g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (17 * s))));
         fm = g.getFontMetrics();
-        int lineH = (int) Math.round(42 * s);
+        int lineH = fm.getHeight();
         int ly = ty + (int) Math.round(124 * s);
         for (int i = 0; i < perks.length; i++) {
             Perk perk = perks[i];
@@ -1421,7 +1421,7 @@ class GamePanel extends JPanel {
         int pad = 12;
         int cx = x + pad;
         int cy = y + 58;
-        int lineH = 26;
+        int lineH = fm.getHeight();
         int suitGlyph = 13;
         // Reserve a band at the bottom for the stacked legends (suit roles +
         // controls) so the discard tokens never overlap them.
