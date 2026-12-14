@@ -22,7 +22,7 @@ import java.util.List;
 class CardEffects {
 
     // Tile distance is Manhattan distance; ranged uses it directly.
-    private static int tileDistance(Player player, Enemy enemy) {
+    static int tileDistance(Player player, Enemy enemy) {
         return Math.abs(enemy.getRow() - player.getRow())
                 + Math.abs(enemy.getCol() - player.getCol());
     }
@@ -40,7 +40,7 @@ class CardEffects {
     }
 
     // Melee (Spades) damage: exactly the card's value.
-    private static int meleeDamage(Card card) {
+    static int meleeDamage(Card card) {
         return card.getRank();
     }
 

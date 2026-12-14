@@ -241,6 +241,10 @@ class Player {
         }
     }
 
+    public int getMaxHealth() {
+        return maxHealth;
+    }
+
     public int getFalloffReduction() {
         return falloffReduction;
     }

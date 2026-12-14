@@ -1,5 +1,7 @@
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.geom.Area;
@@ -130,6 +132,11 @@ class GamePanel extends JPanel {
     // Last computed board layout, cached so the 64ms tick can ease the visual
     // positions toward logical tile pixels between paints.
     private int lastGx, lastGy, lastCell;
+    // Last painted window size, cached for the hover hit-test.
+    private int lastW, lastH;
+    // Hand index under the mouse, -1 when none. The hover acts like the
+    // selection for the zone highlight and shows the preview numbers.
+    private int hoverCardIndex = -1;
     // Ease-out: the fraction of the remaining gap closed per 64ms tick. 0.6
     // settles a one-tile move in ~7 ticks (~450ms) so the walk cycle reads.
     private static final double VISUAL_EASE = 0.6;
@@ -274,6 +281,13 @@ class GamePanel extends JPanel {
     public GamePanel(Color color) {
         setFocusable(true);
         setBackground(color);
+
+        // Hovering a hand card shows its zone and preview numbers (C1).
+        addMouseMotionListener(new MouseMotionAdapter() {
+            public void mouseMoved(MouseEvent e) {
+                updateHover(e.getX(), e.getY());
+            }
+        });
 
         // Arrow keys move the player (only changes state; the timer repaint covers visuals)
         addKeyListener(new KeyAdapter() {
@@ -458,6 +472,7 @@ class GamePanel extends JPanel {
         // All three enemies play cards now (Dec 13, signature primacy), so
         // all three reset their card flags and draw 2 capped, not just the
         // Dealer.
+        hoverCardIndex = -1; // input locks during the enemy turn
         enemy.beginCardTurn();
         enemy.drawUpTo(deck);
         if (enemy.getType() == Enemy.EnemyType.SLINGER) {
@@ -1018,6 +1033,8 @@ class GamePanel extends JPanel {
         lastGx = gx;
         lastGy = gy;
         lastCell = cell;
+        lastW = w;
+        lastH = h;
         if (visualsNeedSnap) {
             playerVisualX = gx + player.getCol() * cell;
             playerVisualY = gy + player.getRow() * cell;
@@ -1040,6 +1057,10 @@ class GamePanel extends JPanel {
         // see it coming (under the tokens). The Bouncer's charge path and the
         // Slinger's snipe line (when aligned) both draw in the same amber.
         drawTelegraph(g2d, gx, gy, cell);
+
+        // Preview numbers for the hovered/selected card (over the telegraph,
+        // under the tokens).
+        drawPreviewNumbers(g2d, gx, gy, cell);
 
         // Draw the player and enemy on top of the board, AT their eased visual
         // positions; the walk frames cycle only while a unit is still sliding.
@@ -1317,9 +1338,9 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Draws a translucent fill over the tiles the currently selected hand card
-     * can affect. Nothing is drawn when no card is selected or the selection is
-     * out of range. The zone geometry comes from CardEffects.affectedTiles; the
+     * Draws a translucent fill over the tiles the previewed hand card (the
+     * selection, else the hovered card) can affect. Nothing is drawn when no
+     * card is previewed or the index is out of range. The zone geometry comes from CardEffects.affectedTiles; the
      * color is blue when the selected card is currently playable and red when it
      * is not (reusing CardEffects.isPlayable, so an unplayable card still shows
      * its reach in red). Read-only: no state changes, no animation. Drawn over the
@@ -1327,10 +1348,11 @@ class GamePanel extends JPanel {
      */
     private void drawZoneHighlight(Graphics2D g, int gx, int gy, int cell) {
         List<Card> hand = player.getHand();
-        if (selectedIndex < 0 || selectedIndex >= hand.size()) {
+        int idx = previewIndex();
+        if (idx < 0 || idx >= hand.size()) {
             return;
         }
-        Card selected = hand.get(selectedIndex);
+        Card selected = hand.get(idx);
         Color fill = CardEffects.isPlayable(selected, player, enemy, board)
                 ? ZONE_PLAYABLE
                 : ZONE_UNPLAYABLE;
@@ -1624,6 +1646,118 @@ class GamePanel extends JPanel {
      * Each card is a white rounded rectangle with a rank label and suit glyph;
      * hearts/diamonds render red, clubs/spades render black.
      */
+    /*
+     * Maps a mouse position to a hand card index using the same geometry as
+     * drawHand, and stores it as hoverCardIndex (repainting on change).
+     * Hover is only live during normal play with the player's turn unlocked.
+     */
+    private void updateHover(int mx, int my) {
+        int idx = -1;
+        if (!inTitle && !inShop && phase == GamePhase.Phase.PLAYING && !enemyTurnActive
+                && player != null && cardW > 0) {
+            List<Card> hand = player.getHand();
+            if (!hand.isEmpty()) {
+                int total = hand.size() * cardW + (hand.size() - 1) * cardGap;
+                int startX = (lastW - total) / 2;
+                int topY = lastH - stripH + (stripH - cardH) / 2;
+                int raise = Math.max(2, (int) Math.round(SELECT_RAISE * scale));
+                if (my >= topY - raise && my <= topY + cardH && mx >= startX) {
+                    int rel = mx - startX;
+                    int i = rel / (cardW + cardGap);
+                    if (i < hand.size() && rel % (cardW + cardGap) <= cardW) {
+                        idx = i;
+                    }
+                }
+            }
+        }
+        if (idx != hoverCardIndex) {
+            hoverCardIndex = idx;
+            repaint();
+        }
+    }
+
+    // The card the preview system is showing: the selection wins, else hover.
+    private int previewIndex() {
+        if (selectedIndex >= 0) {
+            return selectedIndex;
+        }
+        return hoverCardIndex;
+    }
+
+    /*
+     * Draws the preview numbers for the previewed card (selection, else
+     * hover) so the exact effect is visible before committing (C1): melee
+     * damage at the enemy for spades, falloff damage for clubs, the heal
+     * amount at the player for hearts, and the shove tier plus landing tile
+     * for diamonds. Nothing is drawn for unplayable cards (their zone already
+     * shows red). Read-only: no state changes.
+     */
+    private void drawPreviewNumbers(Graphics2D g, int gx, int gy, int cell) {
+        List<Card> hand = player.getHand();
+        int idx = previewIndex();
+        if (idx < 0 || idx >= hand.size() || player.getActionPoints() <= 0) {
+            return;
+        }
+        Card card = hand.get(idx);
+        if (!CardEffects.isPlayable(card, player, enemy, board)) {
+            return;
+        }
+        switch (card.getSuit()) {
+            case SPADES:
+                drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
+                        Integer.toString(CardEffects.meleeDamage(card)));
+                break;
+            case CLUBS:
+                drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
+                        Integer.toString(CardEffects.rangedFalloff(card.getRank(),
+                                CardEffects.tileDistance(player, enemy),
+                                player.getFalloffReduction())));
+                break;
+            case HEARTS:
+                int heal = Math.min(card.getRank(), player.getMaxHealth() - player.getHealth());
+                drawNumberPlate(g, gx, gy, cell, player.getRow(), player.getCol(), "+" + heal);
+                break;
+            case DIAMONDS:
+                // Simulate the push (HEAVY_SHOVE included) to the resting tile.
+                int dRow = Integer.signum(enemy.getRow() - player.getRow());
+                int dCol = Integer.signum(enemy.getCol() - player.getCol());
+                int landR = enemy.getRow();
+                int landC = enemy.getCol();
+                for (int i = 0; i < 1 + player.getShoveBonus(); i++) {
+                    int nr = landR + dRow;
+                    int nc = landC + dCol;
+                    if (!board.isWalkable(nr, nc)) {
+                        break;
+                    }
+                    landR = nr;
+                    landC = nc;
+                }
+                int tier = CardEffects.shoveTier(card.getRank());
+                String label = (board.getTile(landR, landC) == Board.TileType.SPIKE)
+                        ? tier + "+" + Player.SPIKE_DAMAGE
+                        : Integer.toString(tier);
+                drawNumberPlate(g, gx, gy, cell, landR, landC, label);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // A small dark plate with a light-gold number, centered above the tile.
+    private void drawNumberPlate(Graphics2D g, int gx, int gy, int cell,
+                                 int row, int col, String label) {
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (18 * scale))));
+        FontMetrics fm = g.getFontMetrics();
+        int pw = fm.stringWidth(label) + 16;
+        int ph = fm.getHeight() + 6;
+        int px = gx + col * cell + (cell - pw) / 2;
+        int py = gy + row * cell - ph + 4;
+        g.setColor(new Color(0, 0, 0, 170));
+        g.fillRoundRect(px, py, pw, ph, 10, 10);
+        g.setColor(Color.decode("#ffe9b3"));
+        g.drawString(label, px + 8, py + fm.getAscent() + 3);
+    }
+
     private void drawHand(Graphics2D g, int w, int h) {
         List<Card> hand = player.getHand();
         if (hand.isEmpty()) {
