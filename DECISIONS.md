@@ -4,7 +4,7 @@ Twist: A perk shop between each level with a fixed list of perks that can be bou
 
 This is the right size because it changes gameplay and user decisions in each level, namely with action points, damage, and the information they get. The tests can check that buying reduces currency, you can only buy what you can afford, you can only buy each once, and perks carry into the levels.
 
-Decomposition:
+## Decomposition:
 
 | # | Step | Oracle |
 |---|------|--------|

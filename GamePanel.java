@@ -1006,16 +1006,23 @@ class GamePanel extends JPanel {
      * by type: the Bouncer's charge path (the same chargePath used by takeTurn
      * for execution) so the player sees the lunge coming, or the Slinger's
      * snipe line (the same snipeLine used by doSnipeIfAligned) so the player
-     * sees the shot coming when aligned. Nothing is drawn when the enemy is
-     * dead or the line/path is empty. Read-only: no state changes.
+     * sees the shot coming when aligned. The Dealer draws no telegraph at all:
+     * its face-up hand is the information game. Nothing is drawn when the enemy
+     * is dead or the line/path is empty. Read-only: no state changes.
      */
     private void drawTelegraph(Graphics2D g, int gx, int gy, int cell) {
         if (!enemy.isAlive()) {
             return;
         }
-        List<int[]> path = enemy.getType() == Enemy.EnemyType.SLINGER
-                ? enemy.snipeLine(board, player.getRow(), player.getCol())
-                : enemy.chargePath(board, player.getRow(), player.getCol());
+        List<int[]> path;
+        if (enemy.getType() == Enemy.EnemyType.SLINGER) {
+            path = enemy.snipeLine(board, player.getRow(), player.getCol());
+        } else if (enemy.getType() == Enemy.EnemyType.BOUNCER) {
+            path = enemy.chargePath(board, player.getRow(), player.getCol());
+        } else {
+            // DEALER: no telegraph; the face-up hand is its information game.
+            return;
+        }
         for (int[] tile : path) {
             g.setColor(CHARGE_TELEGRAPH);
             g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
