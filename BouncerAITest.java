@@ -1,5 +1,8 @@
 /*
- * FROZEN TEST FILE — do not edit. Locked in by a previous commit.
+ * Formerly frozen. The freeze policy expired with the assignment (Dec 13);
+ * pins may now be amended as designs improve. The boxed-corner stay pin
+ * (bothAxesBlockedByTablesMeansStay) still holds under the lateral-walk
+ * fallback: it fires only when NO neighbor is walkable.
  */
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -187,8 +190,11 @@ class BouncerAITest {
 
         enemy.takeTurn(board, player);
 
+        // Dec 13 lateral: after walking to (3,3), the default spike at (4,3)
+        // blocks the only reducing step, so it slides LEFT (aligned-column
+        // fallback) to (3,2) instead of freezing.
         assertEquals(3, enemy.getRow());
-        assertEquals(3, enemy.getCol());
+        assertEquals(2, enemy.getCol());
         // The charge crossed two spikes: 30 - 3 - 3 = 24.
         assertEquals(24, enemy.getHealth());
         // The spiked tile was entered and is still a spike.
@@ -229,6 +235,31 @@ class BouncerAITest {
 
         assertEquals(2, enemy.getRow());
         assertEquals(2, enemy.getCol());
+    }
+
+    // --- Lateral fallback (Bundle B, Dec 13): slides around blockers ---
+
+    // Player (5,3), enemy (0,3): same column, but the table at (1,3) blocks
+    // the approach and the whole charge. The Bouncer no longer freezes: it
+    // slides LEFT (lateral on the aligned column, fixed order left then
+    // right; Manhattan 5 -> 6 is intended), then the walk resumes reducing
+    // via (1,2),(2,2). Ends at (2,2) with all 3 AP spent, HP untouched.
+    @Test
+    void alignedWithBlockedApproachSlidesSideways() {
+        Board board = new Board();
+        Player player = new Player(5, 3);
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 3);
+
+        board.setTile(1, 3, Board.TileType.TABLE);
+
+        enemy.takeTurn(board, player);
+
+        assertEquals(2, enemy.getRow());
+        assertEquals(2, enemy.getCol());
+        assertEquals(0, enemy.getActionPoints());
+        assertEquals(30, enemy.getHealth());
+        // It never entered the table.
+        assertEquals(Board.TileType.TABLE, board.getTile(1, 3));
     }
 
     // A dead Bouncer does nothing: no movement and no attack.

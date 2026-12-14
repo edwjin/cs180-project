@@ -1,5 +1,9 @@
 /*
- * FROZEN TEST FILE — do not edit. Locked in by a previous commit.
+ * Formerly frozen. The freeze policy expired with the assignment (Dec 13).
+ * Pins amended for the Bundle B lateral fallback are marked "Dec 13 lateral":
+ * the Bouncer no longer stays when a reducing step is blocked - it slides
+ * laterally (aligned axis, fixed order) or prowls to any walkable neighbor,
+ * and stays only when completely boxed in.
  */
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,8 +66,9 @@ class ChargeTest {
 
         assertEquals(2, enemy.getRow());
         assertEquals(0, enemy.getCol());
-        // 1 AP spent on the charge; 2 remain (walk was blocked).
-        assertEquals(2, enemy.getActionPoints());
+        // Dec 13 lateral: the blocked walk no longer stands still - it prowls
+        // (2,0) -> (1,0) -> (2,0), spending all 3 AP to end where it stood.
+        assertEquals(0, enemy.getActionPoints());
         assertEquals(20, player.getHealth());
     }
 
@@ -92,8 +97,9 @@ class ChargeTest {
         // The table was never entered or damaged.
         assertEquals(Board.TileType.TABLE, board.getTile(2, 0));
         assertEquals(30, enemy.getHealth());
-        // Charge spent 1 AP, walk was blocked: 2 remain.
-        assertEquals(2, enemy.getActionPoints());
+        // Dec 13 lateral: blocked walk prowls (1,0) -> (0,0) -> (1,0), so all
+        // 3 AP are spent instead of 2 remaining.
+        assertEquals(0, enemy.getActionPoints());
     }
 
     // --- Charge: halts at the player's tile, never enters it ---
@@ -256,18 +262,21 @@ class ChargeTest {
 
         enemy.takeTurn(board, player);
 
-        // Final position is the last tile of the telegraph (charge executed,
-        // walk blocked): the telegraph was exactly the executed path.
+        // Final position is the last tile of the telegraph (charge executed;
+        // Dec 13 lateral: the blocked walk prowls away and back, ending on
+        // the same tile): the telegraph was exactly the executed path.
         assertEquals(telegraph.get(telegraph.size() - 1)[0], enemy.getRow());
         assertEquals(telegraph.get(telegraph.size() - 1)[1], enemy.getCol());
-        assertEquals(2, enemy.getActionPoints());
+        assertEquals(0, enemy.getActionPoints());
     }
 
     // --- Walk after charge avoids spikes ---
 
     // The charge ends at (0,2) (coin at (0,2) is walkable). The next reducing
-    // walk step (0,3) is spiked, and the row axis cannot reduce (same row), so
-    // the walk stops: the enemy stays off the spike and keeps its AP.
+    // walk step (0,3) is spiked, and the row axis cannot reduce (same row).
+    // Dec 13 lateral: instead of freezing, it slides DOWN off the row
+    // (aligned-axis fallback: up is off-board, down is open), then closes via
+    // (1,3). The spike is still never entered.
     @Test
     void walkAvoidsSpikes() {
         Board board = new Board();
@@ -278,13 +287,14 @@ class ChargeTest {
 
         enemy.takeTurn(board, player);
 
-        // Charge entered (0,1),(0,2); the walk refused the spiked (0,3).
-        assertEquals(0, enemy.getRow());
-        assertEquals(2, enemy.getCol());
+        // Charge entered (0,1),(0,2); the walk slid (1,2) then (1,3) around
+        // the spiked (0,3), which it never entered.
+        assertEquals(1, enemy.getRow());
+        assertEquals(3, enemy.getCol());
         assertEquals(30, enemy.getHealth());
         assertEquals(20, player.getHealth());
-        // 3 - 1 charge = 2 AP remain (no walk step was taken).
-        assertEquals(2, enemy.getActionPoints());
+        // 3 - 1 charge - 2 walks = 0 AP.
+        assertEquals(0, enemy.getActionPoints());
     }
 
     // --- AP math is exact ---

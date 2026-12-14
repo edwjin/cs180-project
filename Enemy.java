@@ -937,33 +937,84 @@ class Enemy {
        return Math.abs(player.getRow() - this.row) + Math.abs(player.getCol() - this.col);
    }
 
-   /*
-    * Computes the single-tile walk step the Bouncer would take right now, or
-    * null when no legal reducing step exists. Prefers the axis with the larger
-    * gap (row wins ties); each candidate tile must be inside the board, not a
-    * table, not a spike, and not the player's own tile.
-    */
-   private int[] nextWalkStep(Board board, Player player) {
-       int dRow = player.getRow() - this.row;
-       int dCol = player.getCol() - this.col;
-       int absDRow = Math.abs(dRow);
-       int absDCol = Math.abs(dCol);
-       boolean rowFirst = absDRow >= absDCol;
+    /*
+     * Computes the single-tile walk step the Bouncer would take right now, or
+     * null when nothing is walkable. Order (lateral fallback added Dec 13,
+     * Bundle B - the "stands still when its charge is blocked" fix): reducing
+     * step on the larger-gap axis (row wins ties); reducing step on the other
+     * axis; a LATERAL step on the aligned axis (same column: left then right;
+     * same row: up then down - opening the Manhattan gap by 1 is intended, it
+     * slides around the blocker); any other walkable neighbor in
+     * up/down/left/right order; only then stay (boxed in completely). Each
+     * candidate tile must be inside the board, not a table, not a spike, and
+     * not the player's own tile.
+     */
+    private int[] nextWalkStep(Board board, Player player) {
+        int dRow = player.getRow() - this.row;
+        int dCol = player.getCol() - this.col;
+        int absDRow = Math.abs(dRow);
+        int absDCol = Math.abs(dCol);
+        boolean rowFirst = absDRow >= absDCol;
 
-       if (rowFirst) {
-           int[] rowStep = reducingStep(board, dRow, dCol, true, player);
-           if (rowStep != null) {
-               return rowStep;
-           }
-           return reducingStep(board, dRow, dCol, false, player);
-       } else {
-           int[] colStep = reducingStep(board, dRow, dCol, false, player);
-           if (colStep != null) {
-               return colStep;
-           }
-           return reducingStep(board, dRow, dCol, true, player);
-       }
-   }
+        int[] reducing;
+        if (rowFirst) {
+            reducing = reducingStep(board, dRow, dCol, true, player);
+            if (reducing == null) {
+                reducing = reducingStep(board, dRow, dCol, false, player);
+            }
+        } else {
+            reducing = reducingStep(board, dRow, dCol, false, player);
+            if (reducing == null) {
+                reducing = reducingStep(board, dRow, dCol, true, player);
+            }
+        }
+        if (reducing != null) {
+            return reducing;
+        }
+        return lateralStep(board, player);
+    }
+
+    /*
+     * Fallback step when no reducing step exists (Bundle B): first the two
+     * directions of the ALIGNED axis, fixed order (aligned on the column:
+     * left then right; aligned on the row: up then down) - sliding sideways
+     * around the blocker even though it opens the gap by 1; then, when not
+     * aligned at all, any walkable neighbor in up/down/left/right order so
+     * the Bouncer keeps prowling instead of freezing. Returns null only when
+     * no neighbor tile is walkable at all (boxed in = stay).
+     */
+    private int[] lateralStep(Board board, Player player) {
+        int dRow = player.getRow() - this.row;
+        int dCol = player.getCol() - this.col;
+
+        int[][] lateralDirs;
+        if (dCol == 0) {
+            lateralDirs = new int[][] {{0, -1}, {0, 1}}; // left, then right
+        } else if (dRow == 0) {
+            lateralDirs = new int[][] {{-1, 0}, {1, 0}}; // up, then down
+        } else {
+            lateralDirs = new int[0][];
+        }
+        for (int[] d : lateralDirs) {
+            int nr = this.row + d[0];
+            int nc = this.col + d[1];
+            if (isSafeForAI(board, nr, nc)
+                    && !(nr == player.getRow() && nc == player.getCol())) {
+                return new int[] {nr, nc};
+            }
+        }
+
+        int[][] anyDir = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        for (int[] d : anyDir) {
+            int nr = this.row + d[0];
+            int nc = this.col + d[1];
+            if (isSafeForAI(board, nr, nc)
+                    && !(nr == player.getRow() && nc == player.getCol())) {
+                return new int[] {nr, nc};
+            }
+        }
+        return null;
+    }
 
    // The reducing step along the given axis, or null when it is not legal.
    private int[] reducingStep(Board board, int dRow, int dCol, boolean useRow, Player player) {
