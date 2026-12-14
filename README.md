@@ -29,3 +29,6 @@ X - cycle a card (1 AP)
 ENTER - end your turn
 R - restart
 
+## Origin:  
+Started as a class project for Purdue CS 180 (Fall 2026).
+
