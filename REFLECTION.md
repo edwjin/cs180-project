@@ -13,10 +13,22 @@ I asked for a guaranteed club for the deal at the start of a stage. Everything e
 
 
 ## Diff:  
+I accepted the fix prompt's diff. It created a function in Player.java called ensureOpeningClub, as well as 6 tests in the new file StartHandTest.java. It's implementation used Deck.swapFirstMatch, which, if the starting hand had no clubs, would swap it with the first club in the deck. In the files I asked it to freeze and not touch, it added a header comment for future prompts to not touch it as well. The implementation matched my described mechanism. There was an unasked change, which was the implementation editted one extra file, which I reviewed and kept because the design justified it. 
+
 
 ## How I verified:  
+The original issue was in row 6, and this issue was not identified until row 10. This was because as a backend design issue, I could only identify it by playtesting, when all of the matching UI was in place, which happened in row 10. After playtesting, I did the math that in around 30% of hands with the standard deck, there would be no club which is a dead hand. After fix, I restarted the game a bunch of times to make sure there was always at least one playable card in the starting hand. 
 
-## What failed and why:  
+
+## What failed and why + what I did:  
+The issue was in my design, not prompt or Zoo implementation. The dead hand was something I overlooked in my original planning, which only came up in playtesting when I realized starting with a dead hand and having to manually cycle it out kind of sucked. This is a spec gap, as I handed the flawed design to Zoo, which it implemented correctly.  
+
+After identifying the issue, I weighed 3 fixes. I could add a redeal button so the player chooses when they want a new hand, I could make spawns closer so that all attacking cards would be usable, or I could do the guaranteed club. I thought that the last option was the truest to my design and changed the least, so that's what I went with. 
+
+
+## What I would do differently:  
+I would need to plan better and think more ahead of time. This would be avoided if I thought about my starting hand design, as the math is doable and conceptually makes sense, before the playtest. 
+
 
 ## Supplements (full prompts that didn't fit word count): 
 Original row 6 prompt:  
