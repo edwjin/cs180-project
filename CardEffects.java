@@ -139,9 +139,10 @@ class CardEffects {
             case HEARTS:
                 return player.getHealth() < player.getMaxHealth();
             case DIAMONDS:
-                // Adjacent = shove; distant = dash toward the enemy (Dec 14).
+                // Adjacent = shove; distant = dash, playable when at least
+                // one legal landing exists (Dec 14 v2: chosen tile).
                 return isOrthogonallyAdjacent(player, enemy)
-                        || dashStepToward(player, enemy, board) != null;
+                        || !dashLandings(player, enemy, board).isEmpty();
             default:
                 return false;
         }
@@ -319,6 +320,72 @@ class CardEffects {
             player.dashStep(board, step[0], step[1], enemy);
             if (player.getRow() == beforeRow && player.getCol() == beforeCol) {
                 return; // the step was blocked after all; stop
+            }
+        }
+    }
+
+    /*
+     * Dash v2 (Dec 14, Edward's lock): a distant diamond dashes to a CHOSEN
+     * landing - up to 2 tiles in a straight cardinal line, path and landing
+     * walkable, never onto or through the enemy's tile. This lists every
+     * legal landing for the zone highlight and click validation.
+     */
+    public static List<int[]> dashLandings(Player player, Enemy enemy, Board board) {
+        List<int[]> landings = new ArrayList<>();
+        int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        for (int[] d : dirs) {
+            for (int dist = 1; dist <= 2; dist++) {
+                int r = player.getRow() + d[0] * dist;
+                int c = player.getCol() + d[1] * dist;
+                if (r == enemy.getRow() && c == enemy.getCol()) {
+                    break; // the enemy's tile ends the line
+                }
+                if (!board.isWalkable(r, c)) {
+                    break; // a blocker ends the line (no jumping it)
+                }
+                landings.add(new int[] {r, c});
+            }
+        }
+        return landings;
+    }
+
+    /*
+     * Plays a distant diamond as a dash to a chosen landing (mouse path).
+     * Validates the suit, the AP, and that (targetRow, targetCol) is a legal
+     * dash landing, throwing IllegalStateException otherwise; then spends 1
+     * AP, moves the card to the face-up discard, and steps the player along
+     * the straight line to the target (coins and spikes apply per tile).
+     */
+    public static void playDash(Card card, Player player, Enemy enemy, Board board,
+                                Deck deck, int targetRow, int targetCol) {
+        if (card.getSuit() != Card.Suit.DIAMONDS) {
+            throw new IllegalStateException("Not a diamond: " + card);
+        }
+        if (player.getActionPoints() <= 0) {
+            throw new IllegalStateException("No action points left");
+        }
+        boolean legal = false;
+        for (int[] landing : dashLandings(player, enemy, board)) {
+            if (landing[0] == targetRow && landing[1] == targetCol) {
+                legal = true;
+                break;
+            }
+        }
+        if (!legal) {
+            throw new IllegalStateException("Not a legal dash landing: "
+                    + targetRow + "," + targetCol);
+        }
+        player.spendActionPoint();
+        player.removeCardFromHand(card);
+        deck.discard(card);
+        while (player.getRow() != targetRow || player.getCol() != targetCol) {
+            int dRow = Integer.signum(targetRow - player.getRow());
+            int dCol = Integer.signum(targetCol - player.getCol());
+            int beforeRow = player.getRow();
+            int beforeCol = player.getCol();
+            player.dashStep(board, dRow, dCol, enemy);
+            if (player.getRow() == beforeRow && player.getCol() == beforeCol) {
+                return; // should not happen on a validated line; stop safely
             }
         }
     }

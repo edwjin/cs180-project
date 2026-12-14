@@ -1267,7 +1267,7 @@ class GamePanel extends JPanel {
                 "CLUBS - ranged along row/column: farther = stronger (max at 4 tiles).",
                 "HEARTS - heal the card's value, never past your max HP.",
                 "DIAMONDS - adjacent: shove (tier damage; +2 SLAM if it can't move).",
-                "          distant: DASH up to 2 tiles toward the enemy."},
+                "          distant: DASH up to 2 tiles in a line - click the landing."},
             {"THE TABLE",
                 "Spikes deal 3 to whoever enters. Coins are +1 chip - but the",
                 "house sweeps leftover coins the moment the floor clears.",
@@ -1540,11 +1540,12 @@ class GamePanel extends JPanel {
                 : ZONE_UNPLAYABLE;
         if (selected.getSuit() == Card.Suit.DIAMONDS
                 && CardEffects.tileDistance(player, enemy) > 1) {
-            // A distant diamond dashes: highlight the landing tile, not the
-            // (now stale) adjacency ring from affectedTiles.
-            int[] landing = CardEffects.dashLanding(player, enemy, board, 2);
+            // Dash v2: highlight every legal landing tile - the player picks
+            // one with a click (Dec 14).
             g.setColor(fill);
-            g.fillRect(gx + landing[1] * cell, gy + landing[0] * cell, cell, cell);
+            for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
+                g.fillRect(gx + landing[1] * cell, gy + landing[0] * cell, cell, cell);
+            }
             return;
         }
         for (int[] tile : CardEffects.affectedTiles(selected, player, board)) {
@@ -1894,11 +1895,20 @@ class GamePanel extends JPanel {
         java.util.List<int[]> path = null;
         if (mx >= 0 && !inTitle && !inShop && phase == GamePhase.Phase.PLAYING
                 && !enemyTurnActive && walkQueue == null && player != null
-                && selectedIndex < 0 && lastCell > 0) {
+                && lastCell > 0) {
             int c = (mx - lastGx) / lastCell;
             int r = (my - lastGy) / lastCell;
-            if (r >= 0 && r < Board.SIZE && c >= 0 && c < Board.SIZE
-                    && board.isWalkable(r, c)
+            boolean onBoard = r >= 0 && r < Board.SIZE && c >= 0 && c < Board.SIZE;
+            if (onBoard && selectedIndex >= 0) {
+                // A selection suspends the walk preview, but the tile under
+                // the mouse is still tracked so the DASH plate can follow it.
+                List<Card> hand = player.getHand();
+                if (selectedIndex < hand.size()
+                        && hand.get(selectedIndex).getSuit() == Card.Suit.DIAMONDS) {
+                    tr = r;
+                    tc = c;
+                }
+            } else if (onBoard && board.isWalkable(r, c)
                     && !(r == player.getRow() && c == player.getCol())) {
                 java.util.List<int[]> full = Pathfind.shortestPath(board,
                         player.getRow(), player.getCol(), r, c,
@@ -1959,6 +1969,31 @@ class GamePanel extends JPanel {
             return;
         }
         if (selectedIndex >= 0) {
+            List<Card> hand = player.getHand();
+            Card sel = (selectedIndex < hand.size()) ? hand.get(selectedIndex) : null;
+            if (sel != null && sel.getSuit() == Card.Suit.DIAMONDS
+                    && CardEffects.tileDistance(player, enemy) > 1) {
+                // Chosen-tile dash: only a click on a legal landing fires.
+                int c = (mx - lastGx) / lastCell;
+                int r = (my - lastGy) / lastCell;
+                for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
+                    if (landing[0] == r && landing[1] == c
+                            && player.getActionPoints() > 0) {
+                        int pr = player.getRow();
+                        int pc = player.getCol();
+                        CardEffects.playDash(sel, player, enemy, board, deck, r, c);
+                        spawnAttackFx(AttackFx.Kind.DASH, pr, pc,
+                                player.getRow(), player.getCol(), 0, 0);
+                        selectedIndex = -1;
+                        walkQueue = null;
+                        checkOutcome();
+                        checkStairs();
+                        break;
+                    }
+                }
+                repaint();
+                return;
+            }
             handlePlay();
             repaint();
             return;
@@ -2054,12 +2089,15 @@ class GamePanel extends JPanel {
                 break;
             case DIAMONDS:
                 if (CardEffects.tileDistance(player, enemy) > 1) {
-                    // Distant diamond = dash: mark the landing tile. The plate
-                    // is centered INSIDE the tile: drawNumberPlate anchors
-                    // above the tile, which would bleed onto the enemy when it
-                    // stands directly over the landing.
-                    int[] landing = CardEffects.dashLanding(player, enemy, board, 2);
-                    drawTilePlate(g, gx, gy, cell, landing[0], landing[1], "DASH");
+                    // Dash v2: the DASH plate follows the mouse over the legal
+                    // landing tiles (drawTilePlate = centered INSIDE the tile,
+                    // never bleeding onto a neighbor unit).
+                    for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
+                        if (landing[0] == hoverTileR && landing[1] == hoverTileC) {
+                            drawTilePlate(g, gx, gy, cell, landing[0], landing[1], "DASH");
+                            break;
+                        }
+                    }
                     break;
                 }
                 // Simulate the push (HEAVY_SHOVE included) to the resting tile.

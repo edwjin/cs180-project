@@ -1,4 +1,5 @@
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -134,7 +135,87 @@ class PositioningTest {
         assertEquals(30 - 2 - CardEffects.WALL_SLAM_BONUS - 10, enemy.getHealth());
     }
 
-    // --- Diamond dash ---
+    // --- Dash v2: chosen landing (Dec 14, Edward's lock) ---
+
+    // Center of an open board with the enemy far away: 2 landings in each of
+    // the 4 directions.
+    @Test
+    void dashLandingsOnOpenBoard() {
+        Board board = openBoard();
+        Player player = playerAt(3, 3, new Card(Card.Suit.DIAMONDS, 5));
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 0);
+        assertEquals(8, CardEffects.dashLandings(player, enemy, board).size());
+    }
+
+    // A blocker truncates its line (no jumping); the enemy's own tile ends
+    // its line without being offered as a landing.
+    @Test
+    void dashLandingsStopAtBlockersAndTheEnemy() {
+        Board board = openBoard();
+        board.setTile(1, 3, Board.TileType.TABLE); // up line: (2,3) ok, (1,3) blocked
+        Player player = playerAt(3, 3, new Card(Card.Suit.DIAMONDS, 5));
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 3, 1); // left line ends at (3,2)
+        java.util.List<int[]> landings = CardEffects.dashLandings(player, enemy, board);
+        // up 1 (table stops the second), down 2, left 1 (enemy tile ends it),
+        // right 2 = 6.
+        assertEquals(6, landings.size());
+        for (int[] landing : landings) {
+            assertTrue(!(landing[0] == 3 && landing[1] == 1)); // never the enemy
+        }
+    }
+
+    // A chosen-tile dash moves the player there along the line, spends 1 AP,
+    // discards the diamond, and collects a coin on the path.
+    @Test
+    void playDashMovesToTheChosenTile() {
+        Board board = openBoard();
+        board.setTile(2, 3, Board.TileType.COIN);
+        Player player = playerAt(3, 3, new Card(Card.Suit.DIAMONDS, 5));
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 0);
+        Deck deck = new Deck(new Random(42));
+        int apBefore = player.getActionPoints();
+
+        CardEffects.playDash(player.getHand().get(0), player, enemy, board, deck, 1, 3);
+
+        assertEquals(1, player.getRow());
+        assertEquals(3, player.getCol());
+        assertEquals(apBefore - 1, player.getActionPoints());
+        assertEquals(0, player.getHand().size());
+        assertEquals(1, deck.getDiscardPileCount());
+        assertEquals(1, player.getCoins()); // crossed (2,3)
+    }
+
+    // Sideways mobility is the point of v2: dashing AWAY from the enemy is
+    // legal now.
+    @Test
+    void playDashCanMoveAwayFromTheEnemy() {
+        Board board = openBoard();
+        Player player = playerAt(3, 3, new Card(Card.Suit.DIAMONDS, 5));
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 3, 6);
+
+        CardEffects.playDash(player.getHand().get(0), player, enemy, board,
+                new Deck(new Random(42)), 3, 1); // two tiles LEFT, away
+
+        assertEquals(3, player.getRow());
+        assertEquals(1, player.getCol());
+    }
+
+    // Illegal targets throw: a diagonal tile is not a straight-line landing.
+    @Test
+    void playDashRejectsIllegalTargets() {
+        Board board = openBoard();
+        Player player = playerAt(3, 3, new Card(Card.Suit.DIAMONDS, 5));
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 0);
+        Deck deck = new Deck(new Random(42));
+        Card diamond = player.getHand().get(0);
+
+        assertThrows(IllegalStateException.class,
+                () -> CardEffects.playDash(diamond, player, enemy, board, deck, 2, 4));
+        assertEquals(3, player.getRow()); // nothing moved
+        assertEquals(1, player.getHand().size()); // nothing spent
+    }
+
+    // --- Diamond dash (automatic, keyboard path) ---
 
     // A distant diamond dashes 2 tiles toward the enemy and deals no damage.
     @Test
