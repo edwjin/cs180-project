@@ -1,3 +1,6 @@
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -219,10 +222,13 @@ class StagePlan {
 
     /*
      * Generates the layout for a floor beyond the scripted set. Deterministic
-     * per floor number (a run seed arrives with A3): scatter a scaling count
-     * of tables, spikes, and coins on random cells, keeping the two spawn
-     * cells and the preferred stairs cell plain floor and never stacking two
-     * features on one cell.
+     * per floor number (a run seed arrives with A3): carve one or two small
+     * bites out of the rectangle ('#' void cells - the irregular silhouettes
+     * of Dec 13), then scatter a scaling count of tables, spikes, and coins
+     * on random cells. The two spawn cells and the preferred stairs cell stay
+     * plain floor, features never stack, and every bite must preserve
+     * connectivity: player spawn, enemy spawn, and the stairs cell must all
+     * remain mutually reachable, with at least 28 walkable cells left.
      */
     private static char[][] generate(int floor) {
         char[][] grid = new char[Board.SIZE][Board.SIZE];
@@ -231,11 +237,99 @@ class StagePlan {
                 grid[row][col] = '.';
             }
         }
+        // Whole-layout attempts: carve then scatter, and keep the result only
+        // when the FINAL grid stays connected (tables scatter after carving,
+        // so the carve-time check alone is not enough). The rng stream keeps
+        // advancing, so each attempt rolls differently while staying
+        // deterministic per floor. Falls back to the last attempt if every
+        // try fails (effectively unreachable on a 7x7 with these counts).
         Random rng = new Random(floor * 0x9E3779B97F4A7C15L);
-        scatter(rng, grid, 'T', 2 + Math.min(3, floor / 4));
-        scatter(rng, grid, 'S', 2 + Math.min(3, floor / 5));
-        scatter(rng, grid, 'C', 2 + rng.nextInt(2));
+        for (int attempt = 0; attempt < 20; attempt++) {
+            for (int row = 0; row < Board.SIZE; row++) {
+                for (int col = 0; col < Board.SIZE; col++) {
+                    grid[row][col] = '.';
+                }
+            }
+            int bites = 0;
+            for (int tries = 0; tries < 12 && bites < 2; tries++) {
+                if (tryCarveBite(rng, grid)) {
+                    bites++;
+                }
+            }
+            scatter(rng, grid, 'T', 2 + Math.min(3, floor / 4));
+            scatter(rng, grid, 'S', 2 + Math.min(3, floor / 5));
+            scatter(rng, grid, 'C', 2 + rng.nextInt(2));
+            if (staysConnected(grid)) {
+                return grid;
+            }
+        }
         return grid;
+    }
+
+    /*
+     * Attempts to carve one bite (a 1x1, 1x2, 2x1, or rarely 2x2 block) of
+     * void cells somewhere off the reserved cells. The carve is kept only
+     * when the floor stays connected (spawn <-> spawn <-> stairs reachable,
+     * at least 28 walkable cells). Returns whether the bite stuck.
+     */
+    private static boolean tryCarveBite(Random rng, char[][] grid) {
+        int h = (rng.nextInt(4) == 0) ? 2 : 1;
+        int w = (h == 2) ? 1 + rng.nextInt(2) : 1 + rng.nextInt(2);
+        int r0 = rng.nextInt(Board.SIZE - h + 1);
+        int c0 = rng.nextInt(Board.SIZE - w + 1);
+        List<int[]> cells = new ArrayList<>();
+        for (int r = r0; r < r0 + h; r++) {
+            for (int c = c0; c < c0 + w; c++) {
+                if ((r == PLAYER_SPAWN_ROW && c == PLAYER_SPAWN_COL)
+                        || (r == ENEMY_SPAWN_ROW && c == ENEMY_SPAWN_COL)
+                        || (r == STAIRS_ROW && c == STAIRS_COL)
+                        || grid[r][c] != '.') {
+                    return false; // bites never touch reserved or carved cells
+                }
+                cells.add(new int[] {r, c});
+            }
+        }
+        for (int[] cell : cells) {
+            grid[cell[0]][cell[1]] = '#';
+        }
+        if (!staysConnected(grid)) {
+            for (int[] cell : cells) {
+                grid[cell[0]][cell[1]] = '.';
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /*
+     * Connectivity gate for a carved layout: flood fill from the player spawn
+     * over non-'#' cells (tables block movement too) must reach the enemy
+     * spawn and the stairs cell, and leave at least 28 reachable cells.
+     */
+    private static boolean staysConnected(char[][] grid) {
+        boolean[][] seen = new boolean[Board.SIZE][Board.SIZE];
+        ArrayDeque<int[]> frontier = new ArrayDeque<>();
+        frontier.add(new int[] {PLAYER_SPAWN_ROW, PLAYER_SPAWN_COL});
+        seen[PLAYER_SPAWN_ROW][PLAYER_SPAWN_COL] = true;
+        int reachable = 0;
+        int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        while (!frontier.isEmpty()) {
+            int[] cur = frontier.poll();
+            reachable++;
+            for (int[] d : dirs) {
+                int nr = cur[0] + d[0];
+                int nc = cur[1] + d[1];
+                if (nr < 0 || nr >= Board.SIZE || nc < 0 || nc >= Board.SIZE
+                        || seen[nr][nc] || grid[nr][nc] == '#' || grid[nr][nc] == 'T') {
+                    continue;
+                }
+                seen[nr][nc] = true;
+                frontier.add(new int[] {nr, nc});
+            }
+        }
+        return reachable >= 28
+                && seen[ENEMY_SPAWN_ROW][ENEMY_SPAWN_COL]
+                && seen[STAIRS_ROW][STAIRS_COL];
     }
 
     // Places count copies of feature on distinct non-reserved floor cells.

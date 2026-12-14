@@ -43,6 +43,20 @@ class BoardTest {
     }
 
     @Test
+    void voidCharParsesAndIsNotWalkable() {
+        char[][] layout = new char[Board.SIZE][Board.SIZE];
+        for (int row = 0; row < Board.SIZE; row++) {
+            for (int col = 0; col < Board.SIZE; col++) {
+                layout[row][col] = '.';
+            }
+        }
+        layout[2][2] = '#';
+        Board board = new Board(layout);
+        assertEquals(Board.TileType.VOID, board.getTile(2, 2));
+        org.junit.jupiter.api.Assertions.assertFalse(board.isWalkable(2, 2));
+    }
+
+    @Test
     void sweepCoinsRemovesOnlyCoins() {
         Board board = new Board(StagePlan.layoutFor(1)); // coins at (0,2), (6,2), (6,4)
         board.sweepCoins();

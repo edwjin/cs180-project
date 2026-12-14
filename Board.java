@@ -13,11 +13,12 @@ class Board {
     // Number of rows and columns in the square board
     public static final int SIZE = 7;
 
-    // The five possible states a square can hold. STAIRS is the descent tile
+    // The six possible states a square can hold. STAIRS is the descent tile
     // spawned when a floor clears (Dec 13 endless run): walkable, and the
-    // panel reads it to advance the run.
+    // panel reads it to advance the run. VOID is a carved-out cell (Dec 13
+    // irregular layouts): off the table, not walkable, drawn as darkness.
     public enum TileType {
-        FLOOR, TABLE, SPIKE, COIN, STAIRS
+        FLOOR, TABLE, SPIKE, COIN, STAIRS, VOID
     }
 
     // The 7x7 grid, indexed as grid[row][col]
@@ -62,6 +63,8 @@ class Board {
                 return TileType.COIN;
             case '>':
                 return TileType.STAIRS;
+            case '#':
+                return TileType.VOID;
             default:
                 return TileType.FLOOR;
         }
@@ -101,6 +104,6 @@ class Board {
         if (row < 0 || row >= SIZE || col < 0 || col >= SIZE) {
             return false;
         }
-        return grid[row][col] != TileType.TABLE;
+        return grid[row][col] != TileType.TABLE && grid[row][col] != TileType.VOID;
     }
 }

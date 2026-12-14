@@ -179,6 +179,39 @@ class StagePlanTest {
         }
     }
 
+    // --- Irregular silhouettes (Dec 13): every generated floor carves ---
+
+    @Test
+    void generatedFloorsCarveVoidSilhouettes() {
+        for (int floor = 7; floor <= 40; floor++) {
+            int voids = 0;
+            for (char[] row : StagePlan.layoutFor(floor)) {
+                for (char c : row) {
+                    if (c == '#') {
+                        voids++;
+                    }
+                }
+            }
+            assertTrue(voids >= 2, "floor " + floor + " carved only " + voids);
+        }
+    }
+
+    // Spawn, enemy spawn, and stairs stay mutually reachable on every
+    // generated floor (the generator's connectivity gate).
+    @Test
+    void generatedFloorsStayConnected() {
+        for (int floor = 7; floor <= 40; floor++) {
+            Board board = new Board(StagePlan.layoutFor(floor));
+            assertTrue(Pathfind.shortestPath(board,
+                    StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL,
+                    StagePlan.ENEMY_SPAWN_ROW, StagePlan.ENEMY_SPAWN_COL,
+                    -1, -1).size() > 0, "floor " + floor + " spawn unreachable");
+            assertTrue(Pathfind.shortestPath(board,
+                    StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL,
+                    0, 3, -1, -1).size() > 0, "floor " + floor + " stairs unreachable");
+        }
+    }
+
     // --- stairsFor: the scripted floors all open at (0, 3) ---
 
     @Test
