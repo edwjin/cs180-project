@@ -107,7 +107,7 @@ class Enemy {
     // so the card-play beats can discard back into it without re-passing it.
     private Deck deck;
 
-    // Per-turn flags for the Dealer card policy; both reset by beginDealerTurn.
+    // Per-turn flags for the Dealer card policy; both reset by beginCardTurn.
     private boolean meleeUsed;
     private boolean cycledThisTurn;
 
@@ -341,30 +341,50 @@ class Enemy {
 
         refreshActionPoints();
         if (type == EnemyType.SLINGER) {
-            if (!doSnipeIfAligned(board, player)) {
+            beginCardTurn();
+            // Attack beat: aligned = highest club if its falloff beats the
+            // Snipe, else the fixed Snipe; not aligned = reposition-to-fire.
+            if (!doSlingerAttack(board, player)) {
                 List<int[]> plan = repositionPlan(board, player.getRow(), player.getCol());
                 for (int[] step : plan) {
                     doRepositionStep(board, player, step);
                 }
                 if (!plan.isEmpty()) {
-                    doSnipeIfAligned(board, player);
+                    doSlingerAttack(board, player);
                 }
             }
-            while (doFleeStep(board, player)) {
+            // Flee with the remaining AP except a reserved last point...
+            while (actionPoints > 1 && doFleeStep(board, player)) {
                 // one tile per step; the loop re-checks AP each time
             }
+            // ...which buys the exit cards: a diamond escape shove when
+            // adjacent, a fitting heart when hurt, else muck the worst card.
+            while (doSlingerLastBeat(board, player)) {
+                // one card beat per call
+            }
+            while (doFleeStep(board, player)) {
+                // anything left over after the card beats still flees
+            }
         } else if (type == EnemyType.DEALER) {
-            beginDealerTurn();
+            beginCardTurn();
             while (doDealerAction(board, player)) {
                 // one first-applicable policy step per call; the loop
                 // re-checks until no step applies
             }
         } else {
+            beginCardTurn();
             doCharge(board, player);
             while (doWalkStep(board, player)) {
                 // one tile per step; the loop re-checks AP and adjacency each time
             }
-            doAttackIfAdjacent(player);
+            // Melee once per turn: the highest spade when held, else the
+            // fixed punch - never both.
+            doMeleeOnce(board, player);
+            // Cards spend the change: a fitting heart, a shove onto its own
+            // spikes, then muck the worst card.
+            while (doBouncerCardBeat(board, player)) {
+                // one card beat per call
+            }
         }
     }
 
@@ -435,6 +455,159 @@ class Enemy {
         player.takeDamage(attack);
         actionPoints -= 1;
         return true;
+    }
+
+    /*
+     * The Bouncer's melee beat (Dec 13 card play): 1 AP, once per turn,
+     * adjacent only. The highest spade in hand is played through the
+     * enemy-to-player card path (and latched for the strip); with no spade,
+     * the fixed punch fires. A spade REPLACES the punch - never both.
+     */
+    boolean doMeleeOnce(Board board, Player player) {
+        if (meleeUsed || actionPoints < 1 || manhattan(player) != 1) {
+            return false;
+        }
+        Card spade = highestInHand(Card.Suit.SPADES);
+        if (spade != null) {
+            playCardAgainstPlayer(spade, player, board);
+        } else {
+            doAttackIfAdjacent(player);
+        }
+        meleeUsed = true;
+        return true;
+    }
+
+    /*
+     * One Bouncer card-seasoning beat ("cards spend the change"): a fitting
+     * heart when hurt, then a diamond shove ONLY when the landing tile is a
+     * spike (it throws you onto its traps; never a shove that frees you),
+     * then muck the worst card once per turn. Returns whether anything ran.
+     */
+    boolean doBouncerCardBeat(Board board, Player player) {
+        if (doHealBeat(board, player)) {
+            return true;
+        }
+        if (doBouncerShoveBeat(board, player)) {
+            return true;
+        }
+        return doCycleBeat();
+    }
+
+    /*
+     * One Slinger last-AP beat: the exit cards bought with the reserved
+     * point - a diamond escape shove when adjacent (shove = the escape
+     * tool), a fitting heart when hurt, then muck the worst card once per
+     * turn (spades are cycle food: "weak up close" stays true). Returns
+     * whether anything ran.
+     */
+    boolean doSlingerLastBeat(Board board, Player player) {
+        if (doSlingerEscapeBeat(board, player)) {
+            return true;
+        }
+        if (doHealBeat(board, player)) {
+            return true;
+        }
+        return doCycleBeat();
+    }
+
+    // The heal beat shared by all three policies: play the highest heart
+    // that fits the missing health without overhealing.
+    boolean doHealBeat(Board board, Player player) {
+        if (actionPoints < 1) {
+            return false;
+        }
+        Card heart = bestFittingHeart();
+        if (heart == null) {
+            return false;
+        }
+        playCardAgainstPlayer(heart, player, board);
+        return true;
+    }
+
+    // Bouncer shove: adjacent, diamond in hand, and the landing tile is a
+    // spike - the gate the Dealer never needed (its pick was uniform).
+    boolean doBouncerShoveBeat(Board board, Player player) {
+        if (actionPoints < 1 || manhattan(player) != 1) {
+            return false;
+        }
+        Card diamond = highestInHand(Card.Suit.DIAMONDS);
+        if (diamond == null) {
+            return false;
+        }
+        int[] landing = shoveLandingTile(board, player);
+        if (board.getTile(landing[0], landing[1]) != Board.TileType.SPIKE) {
+            return false; // never a shove that frees the player
+        }
+        playCardAgainstPlayer(diamond, player, board);
+        return true;
+    }
+
+    // Slinger escape shove: adjacent with a diamond in hand.
+    boolean doSlingerEscapeBeat(Board board, Player player) {
+        if (actionPoints < 1 || manhattan(player) != 1) {
+            return false;
+        }
+        Card diamond = highestInHand(Card.Suit.DIAMONDS);
+        if (diamond == null) {
+            return false;
+        }
+        playCardAgainstPlayer(diamond, player, board);
+        return true;
+    }
+
+    // The cycle beat: muck the lowest card and draw a replacement, once per
+    // turn, only when the card beats above it found nothing to do.
+    boolean doCycleBeat() {
+        if (cycledThisTurn || actionPoints < 1 || hand.isEmpty()) {
+            return false;
+        }
+        cycleLowest();
+        return true;
+    }
+
+    // The highest-rank heart that fits the missing health without
+    // overhealing, or null at full health or when no heart fits.
+    private Card bestFittingHeart() {
+        int missing = type.getMaxHealth() - health;
+        if (missing <= 0) {
+            return null;
+        }
+        Card best = null;
+        for (Card c : hand) {
+            if (c.getSuit() == Card.Suit.HEARTS && c.getRank() <= missing
+                    && (best == null || c.getRank() > best.getRank())) {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    // Mucks the lowest-rank card face-up and draws a replacement into the
+    // same slot. Assumes the hand is non-empty; spends 1 AP.
+    private void cycleLowest() {
+        int idx = indexOfLowestCard();
+        Card cycled = hand.remove(idx);
+        deck.discard(cycled);
+        hand.add(idx, deck.draw());
+        cycledThisTurn = true;
+        actionPoints -= 1;
+    }
+
+    /*
+     * Pure: the tile the player would occupy after a shove directly away from
+     * this enemy, clamped the way Player.push clamps (off-board or a table
+     * blocks the push; the player stays put). Gates the Bouncer's spike-only
+     * diamond.
+     */
+    private int[] shoveLandingTile(Board board, Player player) {
+        int dr = Integer.signum(player.getRow() - this.row);
+        int dc = Integer.signum(player.getCol() - this.col);
+        int nr = player.getRow() + dr;
+        int nc = player.getCol() + dc;
+        if (board.isWalkable(nr, nc)) {
+            return new int[] {nr, nc};
+        }
+        return new int[] {player.getRow(), player.getCol()};
     }
 
     /*
@@ -525,6 +698,33 @@ class Enemy {
         }
         // The loop stops before adding the player's tile (exclusive endpoint).
         return line;
+    }
+
+    /*
+     * The Slinger's attack beat (Dec 13 card play, signature primacy): 1 AP,
+     * needs a clear snipe line. When the hand holds a club whose falloff
+     * damage at the current distance beats the fixed Snipe, the highest such
+     * club is played through the enemy-to-player card path (and latched as
+     * lastPlayedCard for the strip); otherwise the fixed-3 Snipe fires.
+     * Returns whether anything fired.
+     */
+    boolean doSlingerAttack(Board board, Player player) {
+        if (actionPoints < 1) {
+            return false;
+        }
+        if (snipeLine(board, player.getRow(), player.getCol()).isEmpty()) {
+            return false;
+        }
+        int distance = manhattan(player);
+        Card club = highestInHand(Card.Suit.CLUBS);
+        if (club != null
+                && CardEffects.rangedFalloff(club.getRank(), distance) > attack) {
+            playCardAgainstPlayer(club, player, board);
+            return true;
+        }
+        player.takeDamage(attack);
+        actionPoints -= 1;
+        return true;
     }
 
     /*
@@ -721,10 +921,13 @@ class Enemy {
     }
 
     /*
-     * Resets the Dealer's per-turn card-policy flags. Called at the start of
-     * each Dealer turn before any card beats run.
+     * Resets the per-turn card-policy flags (melee once-per-turn, cycle
+     * once-per-turn). Called at the start of every enemy turn before any card
+     * beats run; takeTurn calls it for all types now that the Bouncer and
+     * Slinger play cards too (Dec 13, signature primacy). Renamed from
+     * beginDealerTurn when card play stopped being Dealer-only.
      */
-    public void beginDealerTurn() {
+    public void beginCardTurn() {
         meleeUsed = false;
         cycledThisTurn = false;
     }
@@ -817,18 +1020,9 @@ class Enemy {
         }
 
         // 1. Heal: the largest heart that fits the missing health exactly.
-        int missing = type.getMaxHealth() - health;
-        if (missing > 0) {
-            Card bestHeart = null;
-            for (Card c : hand) {
-                if (c.getSuit() == Card.Suit.HEARTS && c.getRank() <= missing
-                        && (bestHeart == null || c.getRank() > bestHeart.getRank())) {
-                    bestHeart = c;
-                }
-            }
-            if (bestHeart != null) {
-                return bestHeart;
-            }
+        Card bestHeart = bestFittingHeart();
+        if (bestHeart != null) {
+            return bestHeart;
         }
 
         boolean adjacent = manhattan(player) == 1;
@@ -893,12 +1087,7 @@ class Enemy {
         // 6. Cycle: discard the lowest card face-up, draw one replacement
         //    into the same slot (mirrors Player.cycle's hand shape).
         if (!cycledThisTurn && !hand.isEmpty()) {
-            int idx = indexOfLowestCard();
-            Card cycled = hand.remove(idx);
-            deck.discard(cycled);
-            hand.add(idx, deck.draw());
-            cycledThisTurn = true;
-            actionPoints -= 1;
+            cycleLowest();
             return true;
         }
 

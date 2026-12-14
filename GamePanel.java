@@ -66,13 +66,17 @@ class GamePanel extends JPanel {
     private static final int ENEMY_TURN_STAGE_FLEE = 4;
     private static final int ENEMY_TURN_STAGE_DEALER = 5;
     private static final int ENEMY_TURN_STAGE_REPOSITION = 6;
+    // Bouncer card-seasoning beats (heart / spike-shove / cycle), one per tick.
+    private static final int ENEMY_TURN_STAGE_CARDS = 7;
+    // Slinger last-AP beat (escape shove / heal / cycle), then a final flee.
+    private static final int ENEMY_TURN_STAGE_LAST = 8;
     private Timer enemyTurnTimer;
     private int enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
     // The dealer's most recently played card, latched so it stays face-up in
     // the enemy strip until the next card play (the one-beat flash was too
     // brief to read). Cleared when the next enemy turn starts; null when no
     // card has been played yet this fight.
-    private Card dealerPlayedCard = null;
+    private Card enemyPlayedCard = null;
     // The card the Dealer is ABOUT to play (peeked via chooseDealerCard):
     // rendered raised with the selection border for one tick before the play
     // resolves, so the telegraph reads exactly like the player's own
@@ -413,7 +417,7 @@ class GamePanel extends JPanel {
      * doRepositionStep/doFleeStep (the charge stage is skipped). For the
      * Dealer: each tick runs exactly one beat
      * of its card policy (doDealerAction); when a beat returns false the turn
-     * ends. beginDealerTurn and drawUpTo are called once here, not again in the
+     * ends. beginCardTurn and drawUpTo are called once here, not again in the
      * tick path (takeTurn stays headless-only for the tests). Same tick delay,
      * same lockout, same finish path.
      * A dead enemy skips the timer entirely and hands the turn back at once.
@@ -424,15 +428,18 @@ class GamePanel extends JPanel {
             return;
         }
         enemy.refreshActionPoints();
-        dealerPlayedCard = null;
+        enemyPlayedCard = null;
         slingerRepositionPlan = null;
         slingerRepositionIndex = 0;
         slingerSecondSnipe = false;
+        // All three enemies play cards now (Dec 13, signature primacy), so
+        // all three reset their card flags and draw 2 capped, not just the
+        // Dealer.
+        enemy.beginCardTurn();
+        enemy.drawUpTo(deck);
         if (enemy.getType() == Enemy.EnemyType.SLINGER) {
             enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
         } else if (enemy.getType() == Enemy.EnemyType.DEALER) {
-            enemy.beginDealerTurn();
-            enemy.drawUpTo(deck);
             enemyTurnStage = ENEMY_TURN_STAGE_DEALER;
         } else {
             enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
@@ -468,17 +475,60 @@ class GamePanel extends JPanel {
                 }
                 break;
             case ENEMY_TURN_STAGE_ATTACK:
-                if (enemy.doAttackIfAdjacent(player)) {
-                    spawnAttackFx(AttackFx.Kind.PUNCH, enemy.getRow(), enemy.getCol(),
-                            player.getRow(), player.getCol(), 0, 0);
+                // Melee once per turn: the highest spade when held (latched
+                // for the strip, slash FX), else the fixed punch (red slash).
+                if (enemy.doMeleeOnce(board, player)) {
+                    Card meleeCard = enemy.getLastPlayedCard();
+                    if (meleeCard != null) {
+                        enemyPlayedCard = meleeCard;
+                        enemy.clearLastPlayedCard();
+                        spawnAttackFx(AttackFx.Kind.SLASH, enemy.getRow(), enemy.getCol(),
+                                player.getRow(), player.getCol(), 0, 0);
+                    } else {
+                        spawnAttackFx(AttackFx.Kind.PUNCH, enemy.getRow(), enemy.getCol(),
+                                player.getRow(), player.getCol(), 0, 0);
+                    }
                 }
                 checkOutcome();
-                finishEnemyTurn();
+                if (phase != GamePhase.Phase.PLAYING) {
+                    finishEnemyTurn();
+                    return;
+                }
+                enemyTurnStage = ENEMY_TURN_STAGE_CARDS;
+                break;
+            case ENEMY_TURN_STAGE_CARDS:
+                // Capture positions before the beat: the spike shove moves
+                // the player, and the FX must start from pre-shove geometry.
+                int cardsFromR = enemy.getRow();
+                int cardsFromC = enemy.getCol();
+                int cardsToR = player.getRow();
+                int cardsToC = player.getCol();
+                if (!enemy.doBouncerCardBeat(board, player)) {
+                    finishEnemyTurn();
+                    return;
+                }
+                Card cardsPlayed = enemy.getLastPlayedCard();
+                if (cardsPlayed != null) {
+                    enemyPlayedCard = cardsPlayed;
+                    enemy.clearLastPlayedCard();
+                    spawnEnemyCardFx(cardsPlayed, cardsFromR, cardsFromC, cardsToR, cardsToC);
+                }
+                checkOutcome();
+                if (phase != GamePhase.Phase.PLAYING) {
+                    finishEnemyTurn();
+                }
                 break;
             case ENEMY_TURN_STAGE_SNIPE:
-                boolean sniped = enemy.doSnipeIfAligned(board, player);
-                if (sniped) {
-                    // The Chip Slinger's signature: a spinning poker chip.
+                // Attack beat: a strong club flies (latched for the strip,
+                // club FX); the fixed Snipe keeps its spinning chip.
+                boolean sniped = enemy.doSlingerAttack(board, player);
+                Card snipeCard = enemy.getLastPlayedCard();
+                if (snipeCard != null) {
+                    enemyPlayedCard = snipeCard;
+                    enemy.clearLastPlayedCard();
+                    spawnEnemyCardFx(snipeCard, enemy.getRow(), enemy.getCol(),
+                            player.getRow(), player.getCol());
+                } else if (sniped) {
                     spawnAttackFx(AttackFx.Kind.SNIPE_CHIP, enemy.getRow(), enemy.getCol(),
                             player.getRow(), player.getCol(), 0, 0);
                 }
@@ -516,6 +566,13 @@ class GamePanel extends JPanel {
                 }
                 break;
             case ENEMY_TURN_STAGE_FLEE:
+                // Flee while more than 1 AP remains; the last point is
+                // reserved for the LAST beat (exit cards / cycle), then any
+                // leftover still flees there.
+                if (enemy.getActionPoints() <= 1) {
+                    enemyTurnStage = ENEMY_TURN_STAGE_LAST;
+                    break;
+                }
                 boolean moreFleeing = enemy.doFleeStep(board, player);
                 checkOutcome();
                 if (phase != GamePhase.Phase.PLAYING) {
@@ -523,8 +580,38 @@ class GamePanel extends JPanel {
                     return;
                 }
                 if (!moreFleeing) {
-                    finishEnemyTurn();
+                    enemyTurnStage = ENEMY_TURN_STAGE_LAST;
                 }
+                break;
+            case ENEMY_TURN_STAGE_LAST:
+                // Capture positions before the beat: the escape shove moves
+                // the player, and the FX must start from pre-shove geometry.
+                int lastFromR = enemy.getRow();
+                int lastFromC = enemy.getCol();
+                int lastToR = player.getRow();
+                int lastToC = player.getCol();
+                if (enemy.doSlingerLastBeat(board, player)) {
+                    Card lastCard = enemy.getLastPlayedCard();
+                    if (lastCard != null) {
+                        enemyPlayedCard = lastCard;
+                        enemy.clearLastPlayedCard();
+                        spawnEnemyCardFx(lastCard, lastFromR, lastFromC, lastToR, lastToC);
+                    }
+                    checkOutcome();
+                    if (phase != GamePhase.Phase.PLAYING) {
+                        finishEnemyTurn();
+                    }
+                    break;
+                }
+                // Nothing applied: the reserved point flees if it can.
+                if (enemy.doFleeStep(board, player)) {
+                    checkOutcome();
+                    if (phase != GamePhase.Phase.PLAYING) {
+                        finishEnemyTurn();
+                        return;
+                    }
+                }
+                finishEnemyTurn();
                 break;
             case ENEMY_TURN_STAGE_DEALER:
                 // Telegraph tick: when the next beat would play a card, raise
@@ -559,9 +646,9 @@ class GamePanel extends JPanel {
                 // (walk, punch, cycle) leave the previous card showing.
                 Card justPlayed = enemy.getLastPlayedCard();
                 if (justPlayed != null) {
-                    dealerPlayedCard = justPlayed;
+                    enemyPlayedCard = justPlayed;
                     enemy.clearLastPlayedCard();
-                    spawnDealerCardFx(justPlayed);
+                    spawnEnemyCardFx(justPlayed, fxCapFromR, fxCapFromC, fxCapToR, fxCapToC);
                 } else if (player.getHealth() < hpBeforePunch) {
                     // Cardless punch beat: red slash, enemy tile to player.
                     spawnAttackFx(AttackFx.Kind.PUNCH, enemy.getRow(), enemy.getCol(),
@@ -1346,9 +1433,9 @@ class GamePanel extends JPanel {
 
         // Dealer card-play flash: the latched card sits face-up over the
         // rightmost card for one beat, then the latch is cleared.
-        if (dealerPlayedCard != null) {
+        if (enemyPlayedCard != null) {
             int flashX = startX + (count - 1) * (cardW + cardGap);
-            drawCardFace(g, dealerPlayedCard, flashX, topY, cardW, cardH, false, false);
+            drawCardFace(g, enemyPlayedCard, flashX, topY, cardW, cardH, false, false);
         }
     }
 
@@ -1969,29 +2056,25 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Spawns the FX for a Dealer card play, using the telegraph-tick capture
-     * (fxCapFrom* = the Dealer's tile, fxCapTo* = the player's tile, both
-     * pre-play). Hearts rise off the DEALER (it heals itself).
+     * Spawns the FX for any enemy card play. from = the enemy's tile, to =
+     * the player's tile, both captured BEFORE the play (a diamond shove
+     * moves the player, so post-play geometry would be wrong). Hearts rise
+     * off the enemy (it heals itself).
      */
-    private void spawnDealerCardFx(Card card) {
+    private void spawnEnemyCardFx(Card card, int fromR, int fromC, int toR, int toC) {
         switch (card.getSuit()) {
             case SPADES:
-                spawnAttackFx(AttackFx.Kind.SLASH, fxCapFromR, fxCapFromC,
-                        fxCapToR, fxCapToC, 0, 0);
+                spawnAttackFx(AttackFx.Kind.SLASH, fromR, fromC, toR, toC, 0, 0);
                 break;
             case CLUBS:
-                spawnAttackFx(AttackFx.Kind.CLUB_SHOT, fxCapFromR, fxCapFromC,
-                        fxCapToR, fxCapToC, 0, 0);
+                spawnAttackFx(AttackFx.Kind.CLUB_SHOT, fromR, fromC, toR, toC, 0, 0);
                 break;
             case DIAMONDS:
-                spawnAttackFx(AttackFx.Kind.SHOVE, fxCapFromR, fxCapFromC,
-                        fxCapToR, fxCapToC,
-                        Integer.signum(fxCapToR - fxCapFromR),
-                        Integer.signum(fxCapToC - fxCapFromC));
+                spawnAttackFx(AttackFx.Kind.SHOVE, fromR, fromC, toR, toC,
+                        Integer.signum(toR - fromR), Integer.signum(toC - fromC));
                 break;
             default: // HEARTS
-                spawnAttackFx(AttackFx.Kind.HEAL, fxCapFromR, fxCapFromC,
-                        fxCapFromR, fxCapFromC, 0, 0);
+                spawnAttackFx(AttackFx.Kind.HEAL, fromR, fromC, fromR, fromC, 0, 0);
                 break;
         }
     }

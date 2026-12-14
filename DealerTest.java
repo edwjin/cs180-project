@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
  * DealerTest class
  * Behavior tests for the Dealer's card policy (the D2c pins, landed Dec 13
  * post-assignment). Each test drives single policy beats directly
- * (beginDealerTurn + doDealerAction) so the assertions are exact and never
+ * (beginCardTurn + doDealerAction) so the assertions are exact and never
  * depend on what a seeded deck happens to draw next. Hands are dealt with
  * the package-private dealForTest seam. Covered: the fitting-heart heal
  * (largest heart that does not overheal, not the largest heart), a melee
@@ -40,7 +40,7 @@ class DealerTest {
         dealer.takeDamage(8); // 26 -> 18, missing 8
 
         dealer.refreshActionPoints();
-        dealer.beginDealerTurn();
+        dealer.beginCardTurn();
         assertTrue(dealer.doDealerAction(board, player));
 
         assertEquals(23, dealer.getHealth());
@@ -67,7 +67,7 @@ class DealerTest {
         dealer.dealForTest(deck, new Card(Card.Suit.SPADES, 12));
 
         dealer.refreshActionPoints();
-        dealer.beginDealerTurn();
+        dealer.beginCardTurn();
         assertTrue(dealer.doDealerAction(board, player)); // the spade
         assertFalse(dealer.doDealerAction(board, player)); // hand empty, melee used
 
@@ -89,7 +89,7 @@ class DealerTest {
         dealer.dealForTest(deck, new Card(Card.Suit.CLUBS, 10));
 
         dealer.refreshActionPoints();
-        dealer.beginDealerTurn();
+        dealer.beginCardTurn();
         assertTrue(dealer.doDealerAction(board, player));
 
         assertEquals(10, player.getHealth());
@@ -111,7 +111,7 @@ class DealerTest {
         board.setTile(0, 2, Board.TileType.TABLE);
 
         dealer.refreshActionPoints();
-        dealer.beginDealerTurn();
+        dealer.beginCardTurn();
         assertTrue(dealer.doDealerAction(board, player)); // the cycle beat
 
         assertEquals(20, player.getHealth());
@@ -141,7 +141,7 @@ class DealerTest {
         dealer.dealForTest(deck, new Card(Card.Suit.SPADES, 3));
 
         dealer.refreshActionPoints();
-        dealer.beginDealerTurn();
+        dealer.beginCardTurn();
         assertTrue(dealer.doDealerAction(board, player)); // the cycle
 
         assertEquals(1, deck.getDiscardPile().size());
@@ -164,7 +164,7 @@ class DealerTest {
         Enemy dealer = new Enemy(Enemy.EnemyType.DEALER, 5, 4);
 
         dealer.refreshActionPoints();
-        dealer.beginDealerTurn();
+        dealer.beginCardTurn();
         assertTrue(dealer.doDealerAction(board, player));
 
         assertEquals(16, player.getHealth());
