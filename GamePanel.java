@@ -161,6 +161,61 @@ class GamePanel extends JPanel {
         }
     }
 
+    // --- Attack effects (rendering only; Dec 13) ---
+    // Suit-shaped combat FX. The suit glyph itself is the actor (Edward's
+    // design): a club flies to the target for ranged, a diamond travels onto
+    // and through the target along the push for shove, a spade slash sweeps
+    // the target tile for melee, and a heart rises off the healed unit.
+    // Signature abilities keep their own visuals: the Slinger's Snipe throws
+    // a spinning poker chip (it is the Chip Slinger), and enemy punches are a
+    // red slash. Endpoints are LOGICAL TILE positions captured BEFORE the
+    // effect runs (a shove moves the target); positions convert to pixels at
+    // draw time from the current grid geometry, so nothing couples to the
+    // eased visual positions. Aged on the 64ms repaint tick, alpha = the
+    // remaining-life fraction, all drawing clipped to the board rectangle.
+    private static final int FX_TICK_MS = 64;      // matches the repaint timer
+    private static final int FX_SLASH_MS = 280;
+    private static final int FX_CLUB_MS = 260;
+    private static final int FX_SHOVE_MS = 300;
+    private static final int FX_HEAL_MS = 350;
+    private static final int FX_CHIP_MS = 260;
+    private static final Color FX_CREAM = Color.decode("#ffe9b3");
+    private static final Color FX_RED = Color.decode("#ff4d4d");
+    private static final Color FX_HEAL_GREEN = Color.decode("#4dff88");
+    private static final Color FX_DIAMOND = Color.decode("#d32f2f");
+    private static final Color FX_CHIP_RED = Color.decode("#c62828");
+    // The active effects, aged and pruned on the 64ms tick.
+    private final ArrayList<AttackFx> attackFx = new ArrayList<>();
+    // Dealer telegraph-tick capture: both units' logical tiles at the moment
+    // the about-to-be-played card is raised, so the FX after the play (which
+    // may shove the player) still starts from the pre-play geometry.
+    private int fxCapFromR;
+    private int fxCapFromC;
+    private int fxCapToR;
+    private int fxCapToC;
+
+    // One attack effect: a kind, the logical tile endpoints, the shove
+    // direction (SHOVE only), and its age in ms.
+    private static final class AttackFx {
+        enum Kind { SLASH, PUNCH, CLUB_SHOT, SNIPE_CHIP, SHOVE, HEAL }
+        final Kind kind;
+        final int fromR, fromC, toR, toC;
+        final int pushDr, pushDc;
+        final int lifeMs;
+        int ageMs;
+        AttackFx(Kind kind, int fromR, int fromC, int toR, int toC,
+                 int pushDr, int pushDc, int lifeMs) {
+            this.kind = kind;
+            this.fromR = fromR;
+            this.fromC = fromC;
+            this.toR = toR;
+            this.toC = toC;
+            this.pushDr = pushDr;
+            this.pushDc = pushDc;
+            this.lifeMs = lifeMs;
+        }
+    }
+
     // Layout constants for the surrounding table furniture. The strip height and
     // card dimensions are derived from the panel size in paintComponent (stored in
     // the instance fields below) so the layout scales linearly with the window.
@@ -335,6 +390,7 @@ class GamePanel extends JPanel {
         new Timer(64, e -> {
             easeVisuals();
             updateFloatingNumbers();
+            updateAttackFx();
             repaint();
         }).start();
 
@@ -408,12 +464,21 @@ class GamePanel extends JPanel {
                 }
                 break;
             case ENEMY_TURN_STAGE_ATTACK:
-                enemy.doAttackIfAdjacent(player);
+                if (enemy.doAttackIfAdjacent(player)) {
+                    spawnAttackFx(AttackFx.Kind.PUNCH, enemy.getRow(), enemy.getCol(),
+                            player.getRow(), player.getCol(), 0, 0);
+                }
                 checkOutcome();
                 finishEnemyTurn();
                 break;
             case ENEMY_TURN_STAGE_SNIPE:
-                if (!enemy.doSnipeIfAligned(board, player) && !slingerSecondSnipe) {
+                boolean sniped = enemy.doSnipeIfAligned(board, player);
+                if (sniped) {
+                    // The Chip Slinger's signature: a spinning poker chip.
+                    spawnAttackFx(AttackFx.Kind.SNIPE_CHIP, enemy.getRow(), enemy.getCol(),
+                            player.getRow(), player.getCol(), 0, 0);
+                }
+                if (!sniped && !slingerSecondSnipe) {
                     // v2: not aligned - plan a reposition-to-fire walk once;
                     // the steps tick out, then this stage runs again to fire.
                     if (slingerRepositionPlan == null) {
@@ -469,10 +534,18 @@ class GamePanel extends JPanel {
                     Card peek = enemy.chooseDealerCard(board, player);
                     if (peek != null && enemy.getActionPoints() > 0) {
                         dealerTelegraphCard = peek;
+                        // Capture both units' tiles now: a diamond play next
+                        // tick shoves the player, and the FX must start from
+                        // the pre-play geometry.
+                        fxCapFromR = enemy.getRow();
+                        fxCapFromC = enemy.getCol();
+                        fxCapToR = player.getRow();
+                        fxCapToC = player.getCol();
                         break;
                     }
                 }
                 dealerTelegraphCard = null;
+                int hpBeforePunch = player.getHealth();
                 if (!enemy.doDealerAction(board, player)) {
                     finishEnemyTurn();
                     return;
@@ -484,6 +557,11 @@ class GamePanel extends JPanel {
                 if (justPlayed != null) {
                     dealerPlayedCard = justPlayed;
                     enemy.clearLastPlayedCard();
+                    spawnDealerCardFx(justPlayed);
+                } else if (player.getHealth() < hpBeforePunch) {
+                    // Cardless punch beat: red slash, enemy tile to player.
+                    spawnAttackFx(AttackFx.Kind.PUNCH, enemy.getRow(), enemy.getCol(),
+                            player.getRow(), player.getCol(), 0, 0);
                 }
                 checkOutcome();
                 if (phase != GamePhase.Phase.PLAYING) {
@@ -537,7 +615,14 @@ class GamePanel extends JPanel {
         if (!CardEffects.isPlayable(selected, player, enemy, board)) {
             return;
         }
+        // Capture both units' tiles BEFORE the effect runs: a diamond shove
+        // moves the enemy, and the FX must still fly to the pre-shove tile.
+        int pr = player.getRow();
+        int pc = player.getCol();
+        int er = enemy.getRow();
+        int ec = enemy.getCol();
         CardEffects.playFromHand(player, enemy, board, deck, selectedIndex);
+        spawnPlayerCardFx(selected, pr, pc, er, ec);
         selectedIndex = -1;
         checkOutcome();
     }
@@ -827,8 +912,10 @@ class GamePanel extends JPanel {
                     isSliding(enemyVisualX, enemyVisualY, etx, ety));
         }
 
-        // Floating combat numbers above the fighters, clipped to the board so
-        // they never bleed into the wooden hand strips.
+        // Attack effects on top of the fighters (suit glyphs, slash, chip),
+        // then floating combat numbers above everything on the board; both
+        // clipped so they never bleed into the wooden hand strips.
+        drawAttackFx(g2d, gx, gy, cell, boardX, boardY, boardW, boardH);
         drawFloatingNumbers(g2d, boardX, boardY, boardW, boardH);
 
         // Thick dark-green border framing just the outside edge of the whole 7x7
@@ -1818,6 +1905,270 @@ class GamePanel extends JPanel {
     // baseline y (just above the fighter's tile top).
     private void spawnFloatingNumber(double x, double y, String text, Color color) {
         floatingNumbers.add(new FloatingNumber(x, y, text, color));
+    }
+
+    // Ages and prunes the active attack effects on the repaint tick.
+    private void updateAttackFx() {
+        for (int i = attackFx.size() - 1; i >= 0; i--) {
+            attackFx.get(i).ageMs += FX_TICK_MS;
+            if (attackFx.get(i).ageMs >= attackFx.get(i).lifeMs) {
+                attackFx.remove(i);
+            }
+        }
+    }
+
+    /*
+     * Spawns an attack effect between two logical tiles. The shove direction
+     * (pushDr, pushDc) extends a SHOVE past the target tile; pass 0,0 for the
+     * other kinds.
+     */
+    private void spawnAttackFx(AttackFx.Kind kind, int fromR, int fromC,
+                               int toR, int toC, int pushDr, int pushDc) {
+        int life;
+        switch (kind) {
+            case SLASH: case PUNCH: life = FX_SLASH_MS; break;
+            case CLUB_SHOT: life = FX_CLUB_MS; break;
+            case SNIPE_CHIP: life = FX_CHIP_MS; break;
+            case SHOVE: life = FX_SHOVE_MS; break;
+            default: life = FX_HEAL_MS; break; // HEAL
+        }
+        attackFx.add(new AttackFx(kind, fromR, fromC, toR, toC, pushDr, pushDc, life));
+    }
+
+    /*
+     * Spawns the FX for a player card play. Positions must be captured BEFORE
+     * CardEffects runs (a diamond shove moves the enemy). Spades slash the
+     * enemy's tile, clubs fly player to enemy, diamonds fly through the enemy
+     * along the push, hearts rise off the player's own tile.
+     */
+    private void spawnPlayerCardFx(Card card, int pr, int pc, int er, int ec) {
+        switch (card.getSuit()) {
+            case SPADES:
+                spawnAttackFx(AttackFx.Kind.SLASH, pr, pc, er, ec, 0, 0);
+                break;
+            case CLUBS:
+                spawnAttackFx(AttackFx.Kind.CLUB_SHOT, pr, pc, er, ec, 0, 0);
+                break;
+            case DIAMONDS:
+                spawnAttackFx(AttackFx.Kind.SHOVE, pr, pc, er, ec,
+                        Integer.signum(er - pr), Integer.signum(ec - pc));
+                break;
+            default: // HEARTS
+                spawnAttackFx(AttackFx.Kind.HEAL, pr, pc, pr, pc, 0, 0);
+                break;
+        }
+    }
+
+    /*
+     * Spawns the FX for a Dealer card play, using the telegraph-tick capture
+     * (fxCapFrom* = the Dealer's tile, fxCapTo* = the player's tile, both
+     * pre-play). Hearts rise off the DEALER (it heals itself).
+     */
+    private void spawnDealerCardFx(Card card) {
+        switch (card.getSuit()) {
+            case SPADES:
+                spawnAttackFx(AttackFx.Kind.SLASH, fxCapFromR, fxCapFromC,
+                        fxCapToR, fxCapToC, 0, 0);
+                break;
+            case CLUBS:
+                spawnAttackFx(AttackFx.Kind.CLUB_SHOT, fxCapFromR, fxCapFromC,
+                        fxCapToR, fxCapToC, 0, 0);
+                break;
+            case DIAMONDS:
+                spawnAttackFx(AttackFx.Kind.SHOVE, fxCapFromR, fxCapFromC,
+                        fxCapToR, fxCapToC,
+                        Integer.signum(fxCapToR - fxCapFromR),
+                        Integer.signum(fxCapToC - fxCapFromC));
+                break;
+            default: // HEARTS
+                spawnAttackFx(AttackFx.Kind.HEAL, fxCapFromR, fxCapFromC,
+                        fxCapFromR, fxCapFromC, 0, 0);
+                break;
+        }
+    }
+
+    /*
+     * Draws the active attack effects over the board, clipped to the board
+     * rectangle. Logical tile endpoints are converted with the current grid
+     * geometry (gx, gy, cell), so effects scale with the window and never
+     * couple to the eased unit visuals. Read-only.
+     */
+    private void drawAttackFx(Graphics2D g, int gx, int gy, int cell,
+                              int boardX, int boardY, int boardW, int boardH) {
+        if (attackFx.isEmpty()) {
+            return;
+        }
+        Shape prevClip = g.getClip();
+        g.clipRect(boardX, boardY, boardW, boardH);
+        for (AttackFx fx : attackFx) {
+            double t = Math.min(1.0, fx.ageMs / (double) fx.lifeMs);
+            double fade = 1.0 - t;
+            double x0 = gx + fx.fromC * cell + cell / 2.0;
+            double y0 = gy + fx.fromR * cell + cell / 2.0;
+            double x1 = gx + fx.toC * cell + cell / 2.0;
+            double y1 = gy + fx.toR * cell + cell / 2.0;
+
+            switch (fx.kind) {
+                case SLASH:
+                case PUNCH:
+                    drawSlashFx(g, fx, x1, y1, cell, t, fade);
+                    break;
+                case CLUB_SHOT:
+                    drawClubShotFx(g, x0, y0, x1, y1, cell, t, fade);
+                    break;
+                case SNIPE_CHIP:
+                    drawSnipeChipFx(g, fx, x0, y0, x1, y1, cell, t, fade);
+                    break;
+                case SHOVE:
+                    drawShoveFx(g, fx, x0, y0, x1, y1, cell, t, fade);
+                    break;
+                default: // HEAL
+                    drawHealFx(g, x1, y1, cell, t, fade);
+                    break;
+            }
+        }
+        g.setClip(prevClip);
+        g.setStroke(new BasicStroke(1f));
+    }
+
+    // Melee: a thick arc sweeping the target tile, plus a small spade glyph
+    // popping at the impact center early on. Cream for the player, red for
+    // an enemy punch.
+    private void drawSlashFx(Graphics2D g, AttackFx fx, double cx, double cy,
+                             int cell, double t, double fade) {
+        boolean punch = fx.kind == AttackFx.Kind.PUNCH;
+        Color base = punch ? FX_RED : FX_CREAM;
+        int d = (int) Math.round(cell * 0.84);
+        float stroke = Math.max(2f, (float) (cell * 0.13));
+        int sweep = (int) Math.round(40 + 260 * easeOut(Math.min(1, t / 0.7)));
+        g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setColor(withAlpha(base, (int) Math.round(220 * fade)));
+        g.drawArc((int) Math.round(cx - d / 2.0), (int) Math.round(cy - d / 2.0),
+                d, d, 100 - sweep / 2, sweep);
+        if (punch) {
+            // Enemy punch: a second arc 90 degrees off reads as a heavy X.
+            g.drawArc((int) Math.round(cx - d / 2.0), (int) Math.round(cy - d / 2.0),
+                    d, d, 190 - sweep / 2, sweep);
+        }
+        if (t < 0.35) {
+            double gs = cell * 0.34;
+            double ga = (0.35 - t) / 0.35;
+            g.setColor(withAlpha(base, (int) Math.round(255 * ga)));
+            drawSuit(g, Card.Suit.SPADES, cx - gs / 2, cy - gs / 2, gs, gs);
+        }
+    }
+
+    // Ranged: a club glyph flying attacker to target (two fading ghosts
+    // trail it), then a small impact ring on arrival.
+    private void drawClubShotFx(Graphics2D g, double x0, double y0, double x1, double y1,
+                                int cell, double t, double fade) {
+        double travel = easeOut(Math.min(1, t / 0.7));
+        if (t < 0.7) {
+            double gs = cell * 0.4;
+            for (int ghost = 2; ghost >= 1; ghost--) {
+                double gt = Math.max(0, travel - 0.18 * ghost);
+                double gxGhost = x0 + (x1 - x0) * gt;
+                double gyGhost = y0 + (y1 - y0) * gt;
+                g.setColor(withAlpha(FX_CREAM, 40 * ghost));
+                drawSuit(g, Card.Suit.CLUBS, gxGhost - gs / 2, gyGhost - gs / 2, gs, gs);
+            }
+            double x = x0 + (x1 - x0) * travel;
+            double y = y0 + (y1 - y0) * travel;
+            // Cream halo keeps the dark club readable on the felt.
+            g.setColor(withAlpha(FX_CREAM, 200));
+            drawSuit(g, Card.Suit.CLUBS, x - gs / 2 - 1.5, y - gs / 2 - 1.5, gs + 3, gs + 3);
+            g.setColor(withAlpha(Color.decode("#212121"), (int) Math.round(255 * fade)));
+            drawSuit(g, Card.Suit.CLUBS, x - gs / 2, y - gs / 2, gs, gs);
+        } else {
+            double rt = (t - 0.7) / 0.3;
+            int r = (int) Math.round(cell * (0.12 + 0.4 * rt));
+            g.setStroke(new BasicStroke(Math.max(1.5f, (float) (cell * 0.05))));
+            g.setColor(withAlpha(FX_CREAM, (int) Math.round(200 * (1 - rt))));
+            g.drawOval((int) Math.round(x1 - r), (int) Math.round(y1 - r), 2 * r, 2 * r);
+        }
+    }
+
+    // Snipe: a spinning poker chip (red with white rim and rotating pips)
+    // thrown attacker to target, then a small ring pop.
+    private void drawSnipeChipFx(Graphics2D g, AttackFx fx, double x0, double y0,
+                                 double x1, double y1, int cell, double t, double fade) {
+        double travel = easeOut(Math.min(1, t / 0.7));
+        if (t < 0.7) {
+            double x = x0 + (x1 - x0) * travel;
+            double y = y0 + (y1 - y0) * travel;
+            int r = (int) Math.round(cell * 0.2);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.translate(x, y);
+            g2.rotate(fx.ageMs * 0.02);
+            g2.setColor(withAlpha(FX_CHIP_RED, (int) Math.round(255 * fade)));
+            g2.fillOval(-r, -r, 2 * r, 2 * r);
+            g2.setColor(withAlpha(Color.WHITE, (int) Math.round(255 * fade)));
+            int ri = (int) Math.round(r * 0.55);
+            g2.drawOval(-ri, -ri, 2 * ri, 2 * ri);
+            int pr = (int) Math.round(r * 0.28);
+            for (int i = 0; i < 4; i++) {
+                g2.rotate(Math.PI / 2);
+                g2.fillOval(-pr / 2, -r + pr / 4, pr, pr);
+            }
+            g2.dispose();
+        } else {
+            double rt = (t - 0.7) / 0.3;
+            int r = (int) Math.round(cell * (0.1 + 0.35 * rt));
+            g.setStroke(new BasicStroke(Math.max(1.5f, (float) (cell * 0.05))));
+            g.setColor(withAlpha(FX_RED, (int) Math.round(200 * (1 - rt))));
+            g.drawOval((int) Math.round(x1 - r), (int) Math.round(y1 - r), 2 * r, 2 * r);
+        }
+    }
+
+    // Shove: a red diamond glyph slamming onto the target and carrying
+    // through along the push direction, with two motion streaks behind it.
+    private void drawShoveFx(Graphics2D g, AttackFx fx, double x0, double y0,
+                             double x1, double y1, int cell, double t, double fade) {
+        double x;
+        double y;
+        if (t < 0.4) {
+            double k = easeOut(t / 0.4);
+            x = x0 + (x1 - x0) * k;
+            y = y0 + (y1 - y0) * k;
+        } else {
+            double k = easeOut(Math.min(1, (t - 0.4) / 0.5));
+            x = x1 + fx.pushDc * cell * 0.55 * k;
+            y = y1 + fx.pushDr * cell * 0.55 * k;
+        }
+        double gs = cell * 0.38;
+        for (int s = 2; s >= 1; s--) {
+            double back = cell * 0.22 * s;
+            g.setColor(withAlpha(FX_DIAMOND, 50 * s));
+            drawSuit(g, Card.Suit.DIAMONDS,
+                    x - fx.pushDc * back - gs / 2, y - fx.pushDr * back - gs / 2, gs, gs);
+        }
+        g.setColor(withAlpha(FX_DIAMOND, (int) Math.round(255 * fade)));
+        drawSuit(g, Card.Suit.DIAMONDS, x - gs / 2, y - gs / 2, gs, gs);
+    }
+
+    // Heal: a green heart glyph rising off the unit's tile, with a soft
+    // expanding ring.
+    private void drawHealFx(Graphics2D g, double cx, double cy, int cell,
+                            double t, double fade) {
+        int r = (int) Math.round(cell * (0.15 + 0.45 * t));
+        g.setStroke(new BasicStroke(Math.max(1.5f, (float) (cell * 0.045))));
+        g.setColor(withAlpha(FX_HEAL_GREEN, (int) Math.round(140 * fade)));
+        g.drawOval((int) Math.round(cx - r), (int) Math.round(cy - r), 2 * r, 2 * r);
+        double gs = cell * 0.36;
+        double y = cy - cell * 0.55 * t;
+        g.setColor(withAlpha(FX_HEAL_GREEN, (int) Math.round(255 * fade)));
+        drawSuit(g, Card.Suit.HEARTS, cx - gs / 2, y - gs / 2, gs, gs);
+    }
+
+    // ease-out quadratic: fast start, soft landing.
+    private static double easeOut(double t) {
+        return 1 - (1 - t) * (1 - t);
+    }
+
+    // The given color at the given alpha (clamped 0-255).
+    private static Color withAlpha(Color c, int a) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(),
+                Math.max(0, Math.min(255, a)));
     }
 
     /*
