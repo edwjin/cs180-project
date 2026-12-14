@@ -137,14 +137,14 @@ class PositioningTest {
 
     // --- Dash v2: chosen landing (Dec 14, Edward's lock) ---
 
-    // Center of an open board with the enemy far away: 2 landings in each of
-    // the 4 directions.
+    // Center of an open board with the enemy far away: exactly-2 landings in
+    // each of the 4 directions (Dec 14: dash is always a 2-tile leap).
     @Test
     void dashLandingsOnOpenBoard() {
         Board board = openBoard();
         Player player = playerAt(3, 3, new Card(Card.Suit.DIAMONDS, 5));
         Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 0, 0);
-        assertEquals(8, CardEffects.dashLandings(player, enemy, board).size());
+        assertEquals(4, CardEffects.dashLandings(player, enemy, board).size());
     }
 
     // A blocker truncates its line (no jumping); the enemy's own tile ends
@@ -156,9 +156,10 @@ class PositioningTest {
         Player player = playerAt(3, 3, new Card(Card.Suit.DIAMONDS, 5));
         Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 3, 1); // left line ends at (3,2)
         java.util.List<int[]> landings = CardEffects.dashLandings(player, enemy, board);
-        // up 1 (table stops the second), down 2, left 1 (enemy tile ends it),
-        // right 2 = 6.
-        assertEquals(6, landings.size());
+        // Exactly-2 (Dec 14): up is out (the table blocks the second tile),
+        // left is out (the enemy's tile ends the line at (3,1)), down lands
+        // (5,3), right lands (3,5).
+        assertEquals(2, landings.size());
         for (int[] landing : landings) {
             assertTrue(!(landing[0] == 3 && landing[1] == 1)); // never the enemy
         }
@@ -211,6 +212,9 @@ class PositioningTest {
 
         assertThrows(IllegalStateException.class,
                 () -> CardEffects.playDash(diamond, player, enemy, board, deck, 2, 4));
+        // And the 1-tile hop is gone too: dash is exactly 2 (Dec 14).
+        assertThrows(IllegalStateException.class,
+                () -> CardEffects.playDash(diamond, player, enemy, board, deck, 2, 3));
         assertEquals(3, player.getRow()); // nothing moved
         assertEquals(1, player.getHand().size()); // nothing spent
     }
@@ -233,8 +237,9 @@ class PositioningTest {
         assertEquals(20, player.getHealth());
     }
 
-    // The dash stops at the enemy's tile rather than entering it, and picks
-    // up a coin on the path like any voluntary step.
+    // The auto-dash (keyboard path) leaps exactly 2 tiles to the landing
+    // nearest the enemy - here adjacent to it - and picks up a coin on the
+    // path like any voluntary step. (Amended Dec 14 for exactly-2 dash.)
     @Test
     void dashStopsBesideEnemyAndCollectsCoins() {
         char[][] layout = new char[Board.SIZE][Board.SIZE];
@@ -245,15 +250,15 @@ class PositioningTest {
         }
         layout[4][3] = 'C';
         Board board = new Board(layout);
-        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 3, 3);
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 2, 3);
         Player player = playerAt(5, 3, new Card(Card.Suit.DIAMONDS, 5));
 
         CardEffects.play(player.getHand().get(0), player, enemy, board,
                 new Deck(new Random(42)));
 
-        // Two steps would land ON the enemy at (3,3); the second step is
-        // refused, so the player stops adjacent at (4,3) with the coin.
-        assertEquals(4, player.getRow());
+        // The leap: (5,3) -> (4,3) coin -> (3,3), adjacent to the enemy and
+        // never onto its tile.
+        assertEquals(3, player.getRow());
         assertEquals(3, player.getCol());
         assertEquals(1, player.getCoins());
     }

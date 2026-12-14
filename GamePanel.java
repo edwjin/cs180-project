@@ -396,25 +396,33 @@ class GamePanel extends JPanel {
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_UP:
                     case KeyEvent.VK_W:
-                        player.move(board, -1, 0, enemy);
+                        if (!tryDashTo(player.getRow() - 2, player.getCol())) {
+                            player.move(board, -1, 0, enemy);
+                        }
                         checkOutcome();
                         checkStairs();
                         break;
                     case KeyEvent.VK_DOWN:
                     case KeyEvent.VK_S:
-                        player.move(board, 1, 0, enemy);
+                        if (!tryDashTo(player.getRow() + 2, player.getCol())) {
+                            player.move(board, 1, 0, enemy);
+                        }
                         checkOutcome();
                         checkStairs();
                         break;
                     case KeyEvent.VK_LEFT:
                     case KeyEvent.VK_A:
-                        player.move(board, 0, -1, enemy);
+                        if (!tryDashTo(player.getRow(), player.getCol() - 2)) {
+                            player.move(board, 0, -1, enemy);
+                        }
                         checkOutcome();
                         checkStairs();
                         break;
                     case KeyEvent.VK_RIGHT:
                     case KeyEvent.VK_D:
-                        player.move(board, 0, 1, enemy);
+                        if (!tryDashTo(player.getRow(), player.getCol() + 2)) {
+                            player.move(board, 0, 1, enemy);
+                        }
                         checkOutcome();
                         checkStairs();
                         break;
@@ -1267,7 +1275,7 @@ class GamePanel extends JPanel {
                 "CLUBS - ranged along row/column: farther = stronger (max at 4 tiles).",
                 "HEARTS - heal the card's value, never past your max HP.",
                 "DIAMONDS - adjacent: shove (tier damage; +2 SLAM if it can't move).",
-                "          distant: DASH up to 2 tiles in a line - click the landing."},
+                "          distant: DASH exactly 2 tiles in a line - click the landing."},
             {"THE TABLE",
                 "Spikes deal 3 to whoever enters. Coins are +1 chip - but the",
                 "house sweeps leftover coins the moment the floor clears.",
@@ -1279,6 +1287,7 @@ class GamePanel extends JPanel {
                 "A shove pushes a unit WITHOUT turning it."},
             {"CONTROLS",
                 "ARROWS/WASD move - 1-5 select - SPACE play - X cycle - ENTER end turn",
+                "a selected distant diamond: ARROWS dash that way",
                 "CLICK walks a path, selects a card, or plays the selected card",
                 "RIGHT-CLICK a card cycles it - ESC clears the selection",
                 "R forfeits the run - 0 skips the fight"}
@@ -1934,6 +1943,41 @@ class GamePanel extends JPanel {
     }
 
     /*
+     * Dashes the selected distant diamond to (r, c) when it is a legal
+     * landing and AP remain: plays the card, spawns the dash FX from the old
+     * tile to the landing, clears the selection and any queued walk, and
+     * re-checks the outcome and stairs. Returns whether the dash happened.
+     * Shared by the mouse click path and the arrow-key direction path.
+     */
+    private boolean tryDashTo(int r, int c) {
+        List<Card> hand = player.getHand();
+        if (selectedIndex < 0 || selectedIndex >= hand.size()
+                || player.getActionPoints() <= 0) {
+            return false;
+        }
+        Card sel = hand.get(selectedIndex);
+        if (sel.getSuit() != Card.Suit.DIAMONDS
+                || CardEffects.tileDistance(player, enemy) <= 1) {
+            return false;
+        }
+        for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
+            if (landing[0] == r && landing[1] == c) {
+                int pr = player.getRow();
+                int pc = player.getCol();
+                CardEffects.playDash(sel, player, enemy, board, deck, r, c);
+                spawnAttackFx(AttackFx.Kind.DASH, pr, pc,
+                        player.getRow(), player.getCol(), 0, 0);
+                selectedIndex = -1;
+                walkQueue = null;
+                checkOutcome();
+                checkStairs();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /*
      * Full click play (Dec 14): LEFT on a hand card toggles its selection
      * (mirrors 1-5); LEFT on the board with a card selected plays it (same
      * as SPACE); LEFT on a reachable board tile with nothing selected walks
@@ -1976,21 +2020,7 @@ class GamePanel extends JPanel {
                 // Chosen-tile dash: only a click on a legal landing fires.
                 int c = (mx - lastGx) / lastCell;
                 int r = (my - lastGy) / lastCell;
-                for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
-                    if (landing[0] == r && landing[1] == c
-                            && player.getActionPoints() > 0) {
-                        int pr = player.getRow();
-                        int pc = player.getCol();
-                        CardEffects.playDash(sel, player, enemy, board, deck, r, c);
-                        spawnAttackFx(AttackFx.Kind.DASH, pr, pc,
-                                player.getRow(), player.getCol(), 0, 0);
-                        selectedIndex = -1;
-                        walkQueue = null;
-                        checkOutcome();
-                        checkStairs();
-                        break;
-                    }
-                }
+                tryDashTo(r, c);
                 repaint();
                 return;
             }

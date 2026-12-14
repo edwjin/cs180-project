@@ -310,16 +310,28 @@ class CardEffects {
      * taking spike damage per step. Movement only - no damage.
      */
     private static void applyDash(Player player, Enemy enemy, Board board) {
-        for (int i = 0; i < 2; i++) {
-            int[] step = dashStepToward(player, enemy, board);
-            if (step == null) {
-                return;
+        // Keyboard fallback: the legal exactly-2 landing that ends nearest the
+        // enemy (first in up/down/left/right scan order wins ties).
+        List<int[]> landings = dashLandings(player, enemy, board);
+        if (landings.isEmpty()) {
+            return;
+        }
+        int[] best = null;
+        int bestDist = Integer.MAX_VALUE;
+        for (int[] landing : landings) {
+            int dist = Math.abs(enemy.getRow() - landing[0]) + Math.abs(enemy.getCol() - landing[1]);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = landing;
             }
+        }
+        while (player.getRow() != best[0] || player.getCol() != best[1]) {
             int beforeRow = player.getRow();
             int beforeCol = player.getCol();
-            player.dashStep(board, step[0], step[1], enemy);
+            player.dashStep(board, Integer.signum(best[0] - beforeRow),
+                    Integer.signum(best[1] - beforeCol), enemy);
             if (player.getRow() == beforeRow && player.getCol() == beforeCol) {
-                return; // the step was blocked after all; stop
+                return; // should not happen on a validated line; stop safely
             }
         }
     }
@@ -331,20 +343,25 @@ class CardEffects {
      * legal landing for the zone highlight and click validation.
      */
     public static List<int[]> dashLandings(Player player, Enemy enemy, Board board) {
+        // Exactly 2 tiles per direction (Dec 14, Edward: simpler and distinct
+        // from walking - a 1-tile dash is a dominated choice anyway). Both
+        // tiles must be walkable, and the enemy's tile ends the line (no
+        // dashing onto or through it). Scan order up/down/left/right is the
+        // deterministic tie order the auto-dash fallback relies on.
         List<int[]> landings = new ArrayList<>();
         int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         for (int[] d : dirs) {
-            for (int dist = 1; dist <= 2; dist++) {
-                int r = player.getRow() + d[0] * dist;
-                int c = player.getCol() + d[1] * dist;
-                if (r == enemy.getRow() && c == enemy.getCol()) {
-                    break; // the enemy's tile ends the line
-                }
-                if (!board.isWalkable(r, c)) {
-                    break; // a blocker ends the line (no jumping it)
-                }
-                landings.add(new int[] {r, c});
+            int r1 = player.getRow() + d[0];
+            int c1 = player.getCol() + d[1];
+            if ((r1 == enemy.getRow() && c1 == enemy.getCol()) || !board.isWalkable(r1, c1)) {
+                continue;
             }
+            int r2 = player.getRow() + 2 * d[0];
+            int c2 = player.getCol() + 2 * d[1];
+            if ((r2 == enemy.getRow() && c2 == enemy.getCol()) || !board.isWalkable(r2, c2)) {
+                continue;
+            }
+            landings.add(new int[] {r2, c2});
         }
         return landings;
     }
@@ -390,81 +407,6 @@ class CardEffects {
         }
     }
 
-    /*
-     * Pure: the tile a diamond dash from the current position would end on
-     * (up to maxSteps greedy steps toward the enemy). Preview-only: no
-     * mutation, so the hover can show the landing before the card is played.
-     */
-    static int[] dashLanding(Player player, Enemy enemy, Board board, int maxSteps) {
-        int r = player.getRow();
-        int c = player.getCol();
-        for (int i = 0; i < maxSteps; i++) {
-            if (Math.abs(enemy.getRow() - r) + Math.abs(enemy.getCol() - c) <= 1) {
-                break;
-            }
-            int dRow = Integer.signum(enemy.getRow() - r);
-            int dCol = Integer.signum(enemy.getCol() - c);
-            int rowGap = Math.abs(enemy.getRow() - r);
-            int colGap = Math.abs(enemy.getCol() - c);
-            int[][] order = (rowGap >= colGap)
-                    ? new int[][] {{dRow, 0}, {0, dCol}}
-                    : new int[][] {{0, dCol}, {dRow, 0}};
-            boolean stepped = false;
-            for (int[] d : order) {
-                if (d[0] == 0 && d[1] == 0) {
-                    continue;
-                }
-                int nr = r + d[0];
-                int nc = c + d[1];
-                if (nr == enemy.getRow() && nc == enemy.getCol()) {
-                    continue;
-                }
-                if (board.isWalkable(nr, nc)) {
-                    r = nr;
-                    c = nc;
-                    stepped = true;
-                    break;
-                }
-            }
-            if (!stepped) {
-                break;
-            }
-        }
-        return new int[] {r, c};
-    }
-
-    /*
-     * The first dash step toward the enemy, or null when none exists
-     * (adjacent, aligned-gap fully blocked, or already on top of the enemy).
-     * Shared by isPlayable (a distant diamond is playable exactly when a dash
-     * step exists) and applyDash.
-     */
-    private static int[] dashStepToward(Player player, Enemy enemy, Board board) {
-        if (tileDistance(player, enemy) <= 1) {
-            return null;
-        }
-        int dRow = Integer.signum(enemy.getRow() - player.getRow());
-        int dCol = Integer.signum(enemy.getCol() - player.getCol());
-        int rowGap = Math.abs(enemy.getRow() - player.getRow());
-        int colGap = Math.abs(enemy.getCol() - player.getCol());
-        int[][] order = (rowGap >= colGap)
-                ? new int[][] {{dRow, 0}, {0, dCol}}
-                : new int[][] {{0, dCol}, {dRow, 0}};
-        for (int[] d : order) {
-            if (d[0] == 0 && d[1] == 0) {
-                continue;
-            }
-            int nr = player.getRow() + d[0];
-            int nc = player.getCol() + d[1];
-            if (nr == enemy.getRow() && nc == enemy.getCol()) {
-                continue; // never dash onto the enemy's tile
-            }
-            if (board.isWalkable(nr, nc)) {
-                return d;
-            }
-        }
-        return null;
-    }
 
     /*
      * Plays the given card from the enemy's perspective against the player.
