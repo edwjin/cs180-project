@@ -368,6 +368,7 @@ class GamePanel extends JPanel {
         // its turn is playing out). Stop the turn cleanly in that case so the
         // dead enemy takes no further steps.
         if (!enemy.isAlive()) {
+            checkOutcome();
             finishEnemyTurn();
             return;
         }
@@ -401,8 +402,13 @@ class GamePanel extends JPanel {
                 enemyTurnStage = ENEMY_TURN_STAGE_FLEE;
                 break;
             case ENEMY_TURN_STAGE_FLEE:
-                if (!enemy.doFleeStep(board, player)) {
-                    checkOutcome();
+                boolean moreFleeing = enemy.doFleeStep(board, player);
+                checkOutcome();
+                if (phase != GamePhase.Phase.PLAYING) {
+                    finishEnemyTurn();
+                    return;
+                }
+                if (!moreFleeing) {
                     finishEnemyTurn();
                 }
                 break;
