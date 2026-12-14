@@ -71,15 +71,20 @@ class SpriteSheet {
     }
 
     /*
-     * Static loader: reads the PNG at the given filename (relative to the
-     * working directory) and slices it into frames. Returns null when the file
-     * is missing, unreadable, not a valid image, or not a supported layout
-     * (exactly 64x64 or exactly 32x64) — the signal rendering uses to fall
-     * back to a vector token. No exception ever escapes this method.
+     * Static loader: reads the PNG by name, first from the classpath (so the
+     * images can be bundled inside a jar / jpackage app), falling back to a
+     * file relative to the working directory (the dev flow). Slices it into
+     * frames. Returns null when the image is missing, unreadable, not a valid
+     * image, or not a supported layout (exactly 64x64 or exactly 32x64) — the
+     * signal rendering uses to fall back to a vector token. No exception ever
+     * escapes this method.
      */
     public static SpriteSheet load(String filename) {
         try {
-            BufferedImage img = ImageIO.read(new File(filename));
+            java.net.URL bundled = SpriteSheet.class.getResource("/" + filename);
+            BufferedImage img = (bundled != null)
+                    ? ImageIO.read(bundled)
+                    : ImageIO.read(new File(filename));
             if (img == null) {
                 return null;
             }

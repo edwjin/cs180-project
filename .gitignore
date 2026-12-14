@@ -10,3 +10,7 @@
 .env
 *.key
 notes-private.md
+
+# Packaging
+build/
+dist/
