@@ -366,6 +366,34 @@ class Player {
     }
 
     /*
+     * Attempts to move the player by (dRow, dCol) with an occupied-tile check:
+     * the destination may not be the tile the given enemy currently stands on,
+     * just as it may not be a table. A move blocked by the enemy does not
+     * happen and costs no action points, but the facing still updates (the
+     * facing is set at the top, mirroring move(Board, int, int)). A null enemy
+     * degrades to plain board-only blocking. Used by the arrow-key handler so
+     * the player can never walk onto the enemy's tile.
+     */
+    public void move(Board board, int dRow, int dCol, Enemy enemy) {
+        setFacingFromDelta(dRow, dCol);
+        if (actionPoints <= 0) {
+            return;
+        }
+        int newRow = row + dRow;
+        int newCol = col + dCol;
+        if (enemy != null && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+            return;
+        }
+        if (board.isWalkable(newRow, newCol)) {
+            this.row = newRow;
+            this.col = newCol;
+            this.actionPoints--;
+
+            applyEnteredTileEffects(board, newRow, newCol);
+        }
+    }
+
+    /*
      * Pushes the player one tile by (dRow, dCol) with no action-point cost. This
      * is the enemy Diamond shove seam: it clamps at board edges and tables (the
      * move simply does not happen when the destination is not walkable) and, on a

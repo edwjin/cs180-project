@@ -256,19 +256,19 @@ class GamePanel extends JPanel {
                 }
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_UP:
-                        player.move(board, -1, 0);
+                        player.move(board, -1, 0, enemy);
                         checkOutcome();
                         break;
                     case KeyEvent.VK_DOWN:
-                        player.move(board, 1, 0);
+                        player.move(board, 1, 0, enemy);
                         checkOutcome();
                         break;
                     case KeyEvent.VK_LEFT:
-                        player.move(board, 0, -1);
+                        player.move(board, 0, -1, enemy);
                         checkOutcome();
                         break;
                     case KeyEvent.VK_RIGHT:
-                        player.move(board, 0, 1);
+                        player.move(board, 0, 1, enemy);
                         checkOutcome();
                         break;
                     case KeyEvent.VK_ENTER:

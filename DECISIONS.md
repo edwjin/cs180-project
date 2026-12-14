@@ -46,7 +46,7 @@ This is the right size because it changes gameplay and user decisions in each le
 | Stages | 1-3; each has own layout and enemy; press 0 to defeat current enemy (grader skip key) |
 | Recognizable pictures | drawn pixel art for all 4 characters, as well as tables/spikes/chips |
 | Animated opponents | Player and slinger have walk cycles, Bouncer has dash frame; all characters rotate based with movement |
-| Tests | 201 tests (javac -cp junit-platform-console-standalone-1.14.3.jar *.java, java -jar junit-platform-console-standalone-1.14.3.jar execute -cp . --scan-class-path) |
+| Tests | 203 tests (javac -cp junit-platform-console-standalone-1.14.3.jar *.java, java -jar junit-platform-console-standalone-1.14.3.jar execute -cp . --scan-class-path) |
 | Twist | perk shop after stages 1-2; buy with 1-4 keys, ENTER to continue, perks stay throughout run |
 
 ### Entry 1 — Decomposition review
