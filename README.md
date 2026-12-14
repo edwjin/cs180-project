@@ -14,8 +14,11 @@ Between each table is a perk shop where you can buy perks used for the rest of y
 Any recent JDK (Temurin works), no build tools needed
 
 ## Run the game:  
-1. cd into the top folder (the one that contains Main.java)
-2. java Main.java
+1. git clone https://github.com/edwjin/house-rules.git (first time)
+2. cd house-rules
+3. java Main.java
+
+New version out? `git pull`, then run again. No unzip, no rebuild.
 
 ## Run the tests (~200):  
 1. javac -cp junit-platform-console-standalone-1.14.3.jar *.java
