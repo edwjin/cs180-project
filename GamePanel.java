@@ -325,18 +325,22 @@ class GamePanel extends JPanel {
                 }
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_UP:
+                    case KeyEvent.VK_W:
                         player.move(board, -1, 0, enemy);
                         checkOutcome();
                         break;
                     case KeyEvent.VK_DOWN:
+                    case KeyEvent.VK_S:
                         player.move(board, 1, 0, enemy);
                         checkOutcome();
                         break;
                     case KeyEvent.VK_LEFT:
+                    case KeyEvent.VK_A:
                         player.move(board, 0, -1, enemy);
                         checkOutcome();
                         break;
                     case KeyEvent.VK_RIGHT:
+                    case KeyEvent.VK_D:
                         player.move(board, 0, 1, enemy);
                         checkOutcome();
                         break;
@@ -999,18 +1003,19 @@ class GamePanel extends JPanel {
         g.drawString("Spades hit up close. Clubs hit from afar.",
                 (w - fm.stringWidth("Spades hit up close. Clubs hit from afar.")) / 2, suitY);
         g.drawString("Hearts heal. Diamonds shove.",
-                (w - fm.stringWidth("Hearts heal. Diamonds shove.")) / 2, suitY + (int) Math.round(30 * s));
+                (w - fm.stringWidth("Hearts heal. Diamonds shove.")) / 2, suitY + (int) Math.round(34 * s));
 
         // The controls, one centered line each.
         g.setFont(g.getFont().deriveFont(Font.PLAIN, Math.max(MIN_FONT, (float) (15 * s))));
         fm = g.getFontMetrics();
         String[] keys = {
-            "ARROWS - move (1 AP)",
-            "1-4 - select a card",
+            "ARROWS / WASD - move (1 AP)",
+            "1-5 - select a card",
             "SPACE - play the selected card",
             "X - cycle a card (1 AP)",
             "ENTER - end your turn",
-            "R - restart"
+            "R - restart",
+            "0 - skip the fight"
         };
         int ky = suitY + (int) Math.round(80 * s);
         int keyLineH = (int) Math.round(28 * s);
@@ -1548,18 +1553,22 @@ class GamePanel extends JPanel {
         // Nudge the pile up so the "DRAW" caption under it clears the window bottom.
         int py = h - stripH + (stripH - cardH) / 2 - Math.max(2, (int) Math.round(10 * scale));
 
-        // Stack: a few offset backs beneath the top card to imply depth
-        int stackOff = Math.max(2, (int) Math.round(4 * scale));
-        for (int i = 3; i >= 1; i--) {
-            drawCardBack(g, px - i * stackOff, py + i * stackOff, cardW, cardH);
+        // Stack: a few offset backs beneath the top card to imply depth.
+        // An empty pile (mid-reshuffle) draws no stack - just the dimmed 0.
+        int remaining = deck.getDrawPileCount();
+        if (remaining > 0) {
+            int stackOff = Math.max(2, (int) Math.round(4 * scale));
+            for (int i = 3; i >= 1; i--) {
+                drawCardBack(g, px - i * stackOff, py + i * stackOff, cardW, cardH);
+            }
+            drawCardBack(g, px, py, cardW, cardH);
         }
-        drawCardBack(g, px, py, cardW, cardH);
 
-        // Count label centered on the top card back
-        g.setColor(Color.WHITE);
+        // Count label centered on the top card back (dimmed when empty)
+        g.setColor(remaining > 0 ? Color.WHITE : new Color(255, 255, 255, 110));
         g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (20 * scale))));
         FontMetrics fm = g.getFontMetrics();
-        String count = String.valueOf(deck.getDrawPileCount());
+        String count = String.valueOf(remaining);
         g.drawString(count, px + (cardW - fm.stringWidth(count)) / 2, py + cardH / 2 + fm.getAscent() / 2);
 
         // Small caption under the pile
@@ -1708,7 +1717,7 @@ class GamePanel extends JPanel {
     // Returns the y of the divider line above the legend, so the suit legend can
     // stack itself directly above this block.
     private int drawControlsLegend(Graphics2D g, int x, int bottom, int w, int pad) {
-        String[] keys = {"Arrows", "1-4", "Space", "X", "Enter"};
+        String[] keys = {"Arrows/WASD", "1-5", "Space", "X", "Enter"};
         String[] actions = {"Move", "Select", "Play", "Cycle (1 AP)", "End Turn"};
 
         // One font for both columns so the two metrics agree; the description
