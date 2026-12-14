@@ -850,30 +850,13 @@ class Enemy {
             }
         }
 
-        // 4. Diamond shove (adjacent): prefer the highest diamond whose
-        //    landing tile is a spike; otherwise play the highest diamond
-        //    anyway. The shove axis is fixed by the relative positions, so
-        //    every diamond in hand shares one landing tile — the spike check
-        //    either includes or excludes the whole hand uniformly, and the
-        //    pick is the highest diamond in both cases.
+        // 4. Diamond shove (adjacent): the highest diamond. (Dec 13 cleanup:
+        //    the original "prefer a spike landing" selection was dead code -
+        //    the shove axis is fixed by the relative positions, so every
+        //    diamond in hand shares one landing tile and the pick was the
+        //    highest diamond either way.)
         if (adjacent) {
-            int[] landing = diamondLandingTile(board, player);
-            boolean landsOnSpike =
-                    board.getTile(landing[0], landing[1]) == Board.TileType.SPIKE;
-            Card bestSpike = null;
-            Card bestAny = null;
-            for (Card c : hand) {
-                if (c.getSuit() != Card.Suit.DIAMONDS) {
-                    continue;
-                }
-                if (bestAny == null || c.getRank() > bestAny.getRank()) {
-                    bestAny = c;
-                }
-                if (landsOnSpike && (bestSpike == null || c.getRank() > bestSpike.getRank())) {
-                    bestSpike = c;
-                }
-            }
-            Card diamond = (bestSpike != null) ? bestSpike : bestAny;
+            Card diamond = highestInHand(Card.Suit.DIAMONDS);
             if (diamond != null) {
                 return diamond;
             }
@@ -951,23 +934,6 @@ class Enemy {
             c += stepC;
         }
         return true;
-    }
-
-    /*
-     * Pure: the tile the player occupies after being shoved one tile directly
-     * away from this enemy (the Diamond effect), after walls and tables clamp
-     * it the way Player.push does: when the destination is off-board or a
-     * table, the push is blocked and the player stays on their own tile.
-     */
-    private int[] diamondLandingTile(Board board, Player player) {
-        int dRow = Integer.signum(player.getRow() - this.row);
-        int dCol = Integer.signum(player.getCol() - this.col);
-        int nr = player.getRow() + dRow;
-        int nc = player.getCol() + dCol;
-        if (board.isWalkable(nr, nc)) {
-            return new int[] {nr, nc};
-        }
-        return new int[] {player.getRow(), player.getCol()};
     }
 
    // Manhattan distance between this enemy and the player.

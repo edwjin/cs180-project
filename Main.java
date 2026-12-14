@@ -4,7 +4,7 @@ import java.awt.*;
 /**
  * Main class
  * Creates the SwingUtilities invoke later
- * Initializes the GamePanel object and adds sprites
+ * Initializes the GamePanel object
  *
  * @author Purdue CS, Edward Jin
  * @version April 10, 2026
@@ -21,7 +21,6 @@ public class Main {
     /*
      * Declares the invokeLater()
      * Sets up the JFrame and GamePanel
-     * Adds sprites to the GamePanel
      */
     private static void createGUI() {
         SwingUtilities.invokeLater(() -> {
