@@ -708,7 +708,9 @@ class GamePanel extends JPanel {
         int gx = boardX + (boardW - gridW) / 2;
         int gy = boardY + (boardH - gridH) / 2;
 
-        // --- Turn indicator: whose turn it is, on the left of the top strip ---
+        // --- Top-strip left labels: stage counter above, turn indicator below,
+        //     recentered together as a two-row group within the strip ---
+        drawStageIndicator(g2d);
         drawTurnIndicator(g2d, w);
 
         // Cache the layout so the 64ms tick can ease the visual positions, and
@@ -778,9 +780,9 @@ class GamePanel extends JPanel {
         // --- Stats on the left of the bottom strip (mirrors the draw pile) ---
         drawStats(g2d, w, h);
 
-        // --- Top strip: enemy face-down hand cards (right to left), enemy HP counter ---
+        // --- Top strip: enemy face-down hand cards, enemy HP/AP bars (right) ---
         drawEnemyHand(g2d, w);
-        drawEnemyStats(g2d, w);
+        drawEnemyStats(g2d, w, h);
 
         // --- Bottom strip: hand cards centered, draw pile on the right ---
         drawHand(g2d, w, h);
@@ -935,13 +937,18 @@ class GamePanel extends JPanel {
             boolean owned = shop.isPurchased(perk);
             boolean dimmed = !owned && !shop.canBuy(player, perk);
             g.setColor(dimmed ? CARD_DIM : text);
-            String line = (i + 1) + "  " + names[i] + "   (" + perk.getPrice() + " coins)   "
-                    + effects[i];
-            if (owned) {
-                line += "   OWNED";
+            String head = (i + 1) + "  " + names[i] + "   (" + perk.getPrice() + " coins)";
+            String effect = owned ? effects[i] + "   OWNED" : effects[i];
+            if (i == 0) {
+                // SPIKE BOOTS: the effect line is long, so wrap it onto a second
+                // line aligned under the perk name (after the "1  " prefix).
+                g.drawString(head, px + pad, ly);
+                g.drawString(effect, px + pad + fm.stringWidth((i + 1) + "  "), ly + lineH);
+                ly += 2 * lineH;
+            } else {
+                g.drawString(head + "   " + effect, px + pad, ly);
+                ly += lineH;
             }
-            g.drawString(line, px + pad, ly);
-            ly += lineH;
         }
 
         // Footer, pinned near the panel's bottom edge.
@@ -953,26 +960,60 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Draws the turn indicator in the top wooden strip, left of center: "ENEMY
-     * TURN" while the enemy-turn timer is running (enemyTurnActive), "YOUR TURN"
-     * otherwise (player input is only live then). Positioned on the far left of
-     * the strip so it never overlaps the centered enemy hand cards or the
-     * right-aligned enemy stats. Same light-gold HUD text and scale factor as
-     * the other HUD labels, with the same soft dark backing plate. Read-only:
-     * no state changes.
+     * Draws the "STAGE n/3" counter on the left side of the top wooden strip,
+     * above the turn indicator, in the same soft-plate light-gold HUD style as
+     * the enemy stats on the right of the strip. The stage and turn labels are
+     * vertically recentered together as a two-row group within the strip.
+     * Read-only: no state changes.
+     */
+    private void drawStageIndicator(Graphics2D g) {
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
+        FontMetrics fm = g.getFontMetrics();
+        String label = "STAGE " + currentStage + "/" + StagePlan.STAGE_COUNT;
+        int sx = 34;
+
+        // The two top-strip labels share one vertically recentered group: the
+        // stage counter on top, the turn indicator below it.
+        int plateH = fm.getHeight() + 16;
+        int plateGap = (int) Math.round(8 * scale);
+        int groupTop = (stripH - (2 * plateH + plateGap)) / 2;
+        int cy = groupTop + plateH / 2;               // stage label sits on top
+        int baseline = cy + fm.getAscent() / 2 - 1;
+
+        int plateW = fm.stringWidth(label) + 24;
+        g.setColor(new Color(0, 0, 0, 90));
+        g.fillRoundRect(sx - 12, cy - plateH / 2, plateW, plateH, 12, 12);
+        g.setColor(Color.decode("#ffe9b3"));
+        g.drawString(label, sx, baseline);
+    }
+
+    /*
+     * Draws the turn indicator in the top wooden strip: "ENEMY TURN" while the
+     * enemy-turn timer is running (enemyTurnActive), "YOUR TURN" otherwise
+     * (player input is only live then). Positioned on the far left of the strip,
+     * below the stage counter, so it never overlaps the centered enemy hand
+     * cards or the right-aligned enemy stats. Same light-gold HUD text, scale
+     * factor, and soft dark backing plate as the other top-strip labels. The
+     * stage and turn labels are vertically recentered together as a group.
+     * Read-only: no state changes.
      */
     private void drawTurnIndicator(Graphics2D g, int w) {
         String label = enemyTurnActive ? "ENEMY TURN" : "YOUR TURN";
         g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
         FontMetrics fm = g.getFontMetrics();
         int sx = 34;
-        int cy = stripH / 2;
-        int baseline = cy + fm.getAscent() / 2 - 1; // approx. centered text baseline
-        // Soft dark backing plate for legibility against the wood grain.
+
+        // The two top-strip labels share one vertically recentered group: the
+        // stage counter on top, the turn indicator below it.
+        int plateH = fm.getHeight() + 16;
+        int plateGap = (int) Math.round(8 * scale);
+        int groupTop = (stripH - (2 * plateH + plateGap)) / 2;
+        int cy = groupTop + plateH + plateGap + plateH / 2;  // turn label sits below
+        int baseline = cy + fm.getAscent() / 2 - 1;
+
         int plateW = fm.stringWidth(label) + 24;
-        int plateY = cy - fm.getHeight() / 2 - 8;
         g.setColor(new Color(0, 0, 0, 90));
-        g.fillRoundRect(sx - 12, plateY, plateW, fm.getHeight() + 16, 12, 12);
+        g.fillRoundRect(sx - 12, cy - plateH / 2, plateW, plateH, 12, 12);
         g.setColor(Color.decode("#ffe9b3"));
         g.drawString(label, sx, baseline);
     }
@@ -1139,79 +1180,80 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Draws the enemy's HP counter on the right side of the top wooden strip,
-     * mirroring the player's AP/HP/Coins stats on the left of the bottom strip.
-     * Vertically centered, right-aligned in light text against the dark wood.
-     */
-    private void drawEnemyStats(Graphics2D g, int w) {
-        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
-        FontMetrics fm = g.getFontMetrics();
-        String line = "HP: " + enemy.getHealth();
-        int lineW = fm.stringWidth(line);
-
-        // AP pips: one per Enemy.MAX_ACTION_POINTS, filled for remaining AP.
-        int pip = Math.max(4, (int) Math.round(8 * scale));
-        int pipGap = Math.max(2, (int) Math.round(4 * scale));
-        int pipsTotal = Enemy.MAX_ACTION_POINTS;
-        int pipsW = pipsTotal * pip + (pipsTotal - 1) * pipGap;
-        int groupGap = Math.max(6, (int) Math.round(14 * scale));
-        int totalW = pipsW + groupGap + lineW;
-
-        int sx = w - totalW - 34;          // left edge of the pips
-        int cy = stripH / 2;               // vertical center of the top strip
-        int baseline = cy + fm.getAscent() / 2 - 1; // approx. centered text baseline
-
-        // Soft dark backing plate spanning pips + HP text for legibility
-        int plateX = sx - 12;
-        int plateW = totalW + 24;
-        int plateY = cy - fm.getHeight() / 2 - 8;
-        int plateH = fm.getHeight() + 16;
-        g.setColor(new Color(0, 0, 0, 90));
-        g.fillRoundRect(plateX, plateY, plateW, plateH, 12, 12);
-
-        // Pips (filled = remaining AP, dim = spent)
-        for (int i = 0; i < pipsTotal; i++) {
-            int px = sx + i * (pip + pipGap);
-            boolean filled = i < enemy.getActionPoints();
-            g.setColor(filled ? Color.decode("#7ec8ff") : new Color(0xff, 0xe9, 0xb3, 60));
-            g.fillOval(px, cy - pip / 2, pip, pip);
-        }
-
-        // HP text to the right of the pips
-        g.setColor(Color.decode("#ffe9b3"));
-        g.drawString(line, sx + pipsW + groupGap, baseline);
-    }
-
-    /*
-     * Draws the AP / HP / Coins counters on the left side of the bottom wooden
-     * strip, mirroring the draw pile on the right. Stacked vertically and
-     * centered within the strip in light text so they read against the dark wood.
+     * Draws the player's HP and AP as horizontal bars on the left side of the
+     * bottom wooden strip, with the numeric counter on top of each bar. Red
+     * fills HP, blue fills AP. Coins are drawn as text beneath the bars.
      */
     private void drawStats(Graphics2D g, int w, int h) {
         int stripTop = h - stripH;
-        int sx = 34;
-        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (16 * scale))));
+        int barW = (int) (160 * scale);
+        drawFighterBars(g, "PLAYER", 34, stripTop, barW, true);
+    }
+
+    /*
+     * Draws the enemy's HP and AP as horizontal bars on the right side of the
+     * top wooden strip (its original location), with the numeric counter on
+     * top of each bar. Red fills HP, blue fills AP.
+     */
+    private void drawEnemyStats(Graphics2D g, int w, int h) {
+        int barW = (int) (160 * scale);
+        int left = w - barW - 34;
+        drawFighterBars(g, enemy.getType().name(), left, 0, barW, false);
+    }
+
+    /*
+     * Shared bar layout for a fighter's HP and AP: two stacked horizontal bars
+     * (red HP, blue AP), each with "LABEL current/max" centered on top.
+     * stripTop is the top edge of the strip the block is vertically centered in.
+     * When isPlayer, the coin counter is drawn as text beneath the bars.
+     */
+    private void drawFighterBars(Graphics2D g, String label, int left, int stripTop, int barW, boolean isPlayer) {
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (14 * scale))));
         FontMetrics fm = g.getFontMetrics();
-        String[] lines = {
-                "AP: " + player.getActionPoints(),
-                "HP: " + player.getHealth(),
-                "Coins: " + player.getCoins()
-        };
-        int lineH = fm.getHeight();
-        int blockH = lines.length * lineH;
-        int ty = stripTop + (stripH - blockH) / 2 + fm.getAscent();
-        int widest = 0;
-        for (String line : lines) {
-            widest = Math.max(widest, fm.stringWidth(line));
+
+        int barH = Math.max(6, (int) (10 * scale));
+        int rowGap = Math.max(8, (int) (14 * scale));
+        int blockH = 2 * barH + rowGap + (isPlayer ? rowGap + fm.getHeight() : 0);
+        int top = stripTop + (stripH - blockH) / 2;
+
+        int hp = isPlayer ? player.getHealth() : enemy.getHealth();
+        int maxHp = isPlayer ? Player.MAX_HEALTH : enemy.getType().getMaxHealth();
+        int ap = isPlayer ? player.getActionPoints() : enemy.getActionPoints();
+        int maxAp = isPlayer ? Player.MAX_ACTION_POINTS : Enemy.MAX_ACTION_POINTS;
+
+        drawBarRow(g, label + " HP", left, top, barW, barH, hp, maxHp, Color.decode("#e53935"));
+        drawBarRow(g, label + " AP", left, top + barH + rowGap, barW, barH, ap, maxAp, Color.decode("#42a5f5"));
+
+        if (isPlayer) {
+            int coinsY = top + 2 * barH + 2 * rowGap + fm.getAscent();
+            g.setColor(Color.decode("#ffe9b3"));
+            g.drawString("Coins: " + player.getCoins(), left, coinsY);
         }
-        // Soft dark backing plate for legibility
-        g.setColor(new Color(0, 0, 0, 90));
-        g.fillRoundRect(sx - 12, ty - fm.getAscent() - 8, widest + 24, blockH + 16, 12, 12);
+    }
+
+    /*
+     * Draws one stat bar: a dark rounded track, a colored fill proportional to
+     * current/max, and "LABEL current/max" text centered on top of the bar.
+     */
+    private void drawBarRow(Graphics2D g, String label, int x, int y, int w, int barH,
+                            int current, int max, Color fill) {
+        // Counter text centered on top of the bar
+        String counter = label + " " + current + "/" + max;
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (11 * scale))));
+        FontMetrics fm = g.getFontMetrics();
         g.setColor(Color.decode("#ffe9b3"));
-        for (String line : lines) {
-            g.drawString(line, sx, ty);
-            ty += lineH;
+        g.drawString(counter, x + (w - fm.stringWidth(counter)) / 2, y - 3);
+
+        // Track + fill
+        g.setColor(new Color(0, 0, 0, 120));
+        g.fillRoundRect(x, y, w, barH, barH, barH);
+        int fw = (int) (w * Math.max(0, Math.min(1, (double) current / Math.max(1, max))));
+        if (fw > 0) {
+            g.setColor(fill);
+            g.fillRoundRect(x, y, fw, barH, barH, barH);
         }
+        g.setColor(new Color(0xff, 0xff, 0xff, 60));
+        g.drawRoundRect(x, y, w, barH, barH, barH);
     }
 
     /*
@@ -1399,17 +1441,10 @@ class GamePanel extends JPanel {
         g.setColor(WOOD_SEAM);
         g.fillRect(x + w - 3, y, 3, h);
 
-        // Title + count. The label is kept small enough that it cannot run
-        // into the right-aligned stage label on the same line.
+        // Title + count, top-left of the sidebar.
         g.setColor(Color.decode("#ffe9b3"));
         g.setFont(g.getFont().deriveFont(Font.BOLD, 13f));
         g.drawString("DISCARD (" + deck.getDiscardPileCount() + ")", x + 12, y + 26);
-
-        // Stage indicator next to the deck counts, in small text.
-        g.setFont(g.getFont().deriveFont(Font.BOLD, 11f));
-        FontMetrics stageFm = g.getFontMetrics();
-        String stageLabel = "STAGE " + currentStage + "/" + StagePlan.STAGE_COUNT;
-        g.drawString(stageLabel, x + w - 12 - stageFm.stringWidth(stageLabel), y + 26);
 
         g.setColor(new Color(0xff, 0xe9, 0xb3, 90));
         g.drawLine(x + 12, y + 34, x + w - 12, y + 34);
