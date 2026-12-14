@@ -68,10 +68,16 @@ class GamePanel extends JPanel {
     private static final int ENEMY_TURN_STAGE_REPOSITION = 6;
     private Timer enemyTurnTimer;
     private int enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
-    // The dealer's most recently played card, latched for one paint so it can
-    // flash face-up in the enemy strip. Cleared each beat; null when no card
-    // was played on the last beat (e.g. a walk step or a punch).
+    // The dealer's most recently played card, latched so it stays face-up in
+    // the enemy strip until the next card play (the one-beat flash was too
+    // brief to read). Cleared when the next enemy turn starts; null when no
+    // card has been played yet this fight.
     private Card dealerPlayedCard = null;
+    // The card the Dealer is ABOUT to play (peeked via chooseDealerCard):
+    // rendered raised with the selection border for one tick before the play
+    // resolves, so the telegraph reads exactly like the player's own
+    // selection. Null except during that telegraph tick.
+    private Card dealerTelegraphCard = null;
     // Slinger v2 tick state: the reposition plan computed when the first
     // snipe attempt fails (null = not computed yet this turn), the index of
     // the next step to execute, and whether the pending SNIPE stage is the
@@ -452,15 +458,33 @@ class GamePanel extends JPanel {
                 }
                 break;
             case ENEMY_TURN_STAGE_DEALER:
+                // Telegraph tick: when the next beat would play a card, raise
+                // it in the strip for one tick first (no mutation). The play
+                // itself lands on the following tick. chooseDealerCard is
+                // pure and doDealerAction plays exactly what it returns, and
+                // nothing mutates between ticks (the skip key kills the
+                // Dealer, which the dead-enemy guard catches), so the raised
+                // card is always the card that gets played.
+                if (dealerTelegraphCard == null) {
+                    Card peek = enemy.chooseDealerCard(board, player);
+                    if (peek != null && enemy.getActionPoints() > 0) {
+                        dealerTelegraphCard = peek;
+                        break;
+                    }
+                }
+                dealerTelegraphCard = null;
                 if (!enemy.doDealerAction(board, player)) {
                     finishEnemyTurn();
                     return;
                 }
-                // The dealer's last played card, if any, flashes face-up in the
-                // enemy strip for this beat only; latch it, then clear the
-                // source so the next beat starts clean.
-                dealerPlayedCard = enemy.getLastPlayedCard();
-                enemy.clearLastPlayedCard();
+                // Latch the played card so it stays visible in the strip
+                // until the next play replaces it (linger); non-card beats
+                // (walk, punch, cycle) leave the previous card showing.
+                Card justPlayed = enemy.getLastPlayedCard();
+                if (justPlayed != null) {
+                    dealerPlayedCard = justPlayed;
+                    enemy.clearLastPlayedCard();
+                }
                 checkOutcome();
                 if (phase != GamePhase.Phase.PLAYING) {
                     finishEnemyTurn();
@@ -1194,10 +1218,12 @@ class GamePanel extends JPanel {
      * Draws the enemy's hand on the top wooden strip, right to left (mirroring
      * the player's left-to-right hand on the bottom strip). For most enemy types
      * only card backs are rendered; the Dealer's hand is the exception and is
-     * drawn face-up (the finale's information game). No selection, no animation.
-     * While the Dealer is playing a card beat, the latched played card is drawn
-     * face-up on top of the rightmost (most recent) card so the play reads
-     * visibly for that one tick.
+     * drawn face-up (the finale's information game). Dealer telegraph: on the
+     * tick before a card play, the about-to-be-played card is drawn raised
+     * with the selection border (the same visual language as the player's own
+     * selection). After the play, the latched card keeps rendering face-up
+     * over the rightmost card until the next play replaces it (linger), so a
+     * played card is never on screen for less than a full beat.
      */
     private void drawEnemyHand(Graphics2D g, int w) {
         int count = enemy.getHandCount();
@@ -1213,7 +1239,14 @@ class GamePanel extends JPanel {
         for (int i = 0; i < count; i++) {
             int x = startX + (count - 1 - i) * (cardW + cardGap);
             if (faceUp) {
-                drawCardFace(g, enemy.getCardAt(i), x, topY, cardW, cardH, false, false);
+                Card card = enemy.getCardAt(i);
+                // Telegraph tick: the card the Dealer is about to play rises
+                // with the light-blue selection border, exactly like the
+                // player's own selected card (reference equality - the peek
+                // returns the actual hand instance).
+                boolean telegraph = (card == dealerTelegraphCard);
+                int raise = telegraph ? Math.max(2, (int) Math.round(SELECT_RAISE * scale)) : 0;
+                drawCardFace(g, card, x, topY - raise, cardW, cardH, telegraph, false);
             } else {
                 drawCardBack(g, x, topY, cardW, cardH);
             }

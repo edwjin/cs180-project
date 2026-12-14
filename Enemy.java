@@ -203,6 +203,18 @@ class Enemy {
     }
 
     /*
+     * Test seam (Dec 13, DealerTest): puts a specific card into the hand and
+     * sets the deck the Dealer will cycle/discard into. Window-free tests
+     * need to control the hand's contents exactly; production never calls
+     * this. Same package-private category as the Player(List<Card>) and
+     * Deck.swapFirstMatch seams.
+     */
+    void dealForTest(Deck deck, Card card) {
+        this.deck = deck;
+        hand.add(card);
+    }
+
+    /*
      * Returns the card at the given index in the hand. Package-private (not
      * public) so it does not trip EnemyTest's check that Enemy exposes no
      * public List-returning method. GamePanel uses this to render the Dealer's
@@ -788,9 +800,20 @@ class Enemy {
      * contents stay hidden and EnemyTest's "no public List-returning method"
      * pin is preserved.
      */
-    boolean doDealerAction(Board board, Player player) {
+    /*
+     * Pure decision half of the Dealer's card policy (split out Dec 13 for
+     * the pre-play telegraph and the DealerTest pins): returns the card the
+     * Dealer would play right now under policy branches 1-4, or null when no
+     * card branch applies (punch, cycle, or walk territory). Mutates nothing.
+     * doDealerAction plays exactly the card this returns, so the telegraph
+     * can never drift from the play.
+     *
+     * Package-private: GamePanel (telegraph) and the tests are in the same
+     * package; the hand contents stay hidden from public API.
+     */
+    Card chooseDealerCard(Board board, Player player) {
         if (actionPoints < 1) {
-            return false;
+            return null;
         }
 
         // 1. Heal: the largest heart that fits the missing health exactly.
@@ -804,8 +827,7 @@ class Enemy {
                 }
             }
             if (bestHeart != null) {
-                playCardAgainstPlayer(bestHeart, player, board);
-                return true;
+                return bestHeart;
             }
         }
 
@@ -815,9 +837,7 @@ class Enemy {
         if (adjacent && !meleeUsed) {
             Card spade = highestInHand(Card.Suit.SPADES);
             if (spade != null) {
-                playCardAgainstPlayer(spade, player, board);
-                meleeUsed = true;
-                return true;
+                return spade;
             }
         }
 
@@ -826,8 +846,7 @@ class Enemy {
         if (hasClearLine(board, player)) {
             Card club = highestInHand(Card.Suit.CLUBS);
             if (club != null) {
-                playCardAgainstPlayer(club, player, board);
-                return true;
+                return club;
             }
         }
 
@@ -856,10 +875,29 @@ class Enemy {
             }
             Card diamond = (bestSpike != null) ? bestSpike : bestAny;
             if (diamond != null) {
-                playCardAgainstPlayer(diamond, player, board);
-                return true;
+                return diamond;
             }
         }
+
+        return null;
+    }
+
+    boolean doDealerAction(Board board, Player player) {
+        if (actionPoints < 1) {
+            return false;
+        }
+
+        // Card branches 1-4, chosen by the pure decide half.
+        Card pick = chooseDealerCard(board, player);
+        if (pick != null) {
+            playCardAgainstPlayer(pick, player, board);
+            if (pick.getSuit() == Card.Suit.SPADES) {
+                meleeUsed = true; // branch 2: melee spade, once per turn
+            }
+            return true;
+        }
+
+        boolean adjacent = manhattan(player) == 1;
 
         // 5. Fallback melee punch (no card) for the Dealer's attack value
         //    (4), once per turn.
