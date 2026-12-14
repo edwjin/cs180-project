@@ -65,12 +65,20 @@ class GamePanel extends JPanel {
     private static final int ENEMY_TURN_STAGE_SNIPE = 3;
     private static final int ENEMY_TURN_STAGE_FLEE = 4;
     private static final int ENEMY_TURN_STAGE_DEALER = 5;
+    private static final int ENEMY_TURN_STAGE_REPOSITION = 6;
     private Timer enemyTurnTimer;
     private int enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
     // The dealer's most recently played card, latched for one paint so it can
     // flash face-up in the enemy strip. Cleared each beat; null when no card
     // was played on the last beat (e.g. a walk step or a punch).
     private Card dealerPlayedCard = null;
+    // Slinger v2 tick state: the reposition plan computed when the first
+    // snipe attempt fails (null = not computed yet this turn), the index of
+    // the next step to execute, and whether the pending SNIPE stage is the
+    // post-reposition shot (which never re-plans, so it cannot loop).
+    private java.util.List<int[]> slingerRepositionPlan = null;
+    private int slingerRepositionIndex = 0;
+    private boolean slingerSecondSnipe = false;
     // True while the enemy-turn timer is running; all player key input is
     // ignored (including Enter) for the duration.
     private boolean enemyTurnActive = false;
@@ -332,9 +340,12 @@ class GamePanel extends JPanel {
      * Bouncer: tick 1 is the whole charge (the 2-tile lunge reads as one dash),
      * then one tick per walk step, and the final tick is the attack — mirroring
      * takeTurn's composition of doCharge/doWalkStep/doAttackIfAdjacent. For the
-     * Slinger: tick 1 is the snipe evaluation, then one tick per flee step —
-     * mirroring takeTurn's composition of doSnipeIfAligned/doFleeStep (the
-     * charge stage is skipped). For the Dealer: each tick runs exactly one beat
+     * Slinger (v2): tick 1 is the snipe evaluation; when it fails and a
+     * reposition plan exists, one tick per reposition step, then a second
+     * snipe tick that fires; then one tick per flee step — mirroring
+     * takeTurn's composition of doSnipeIfAligned/repositionPlan+
+     * doRepositionStep/doFleeStep (the charge stage is skipped). For the
+     * Dealer: each tick runs exactly one beat
      * of its card policy (doDealerAction); when a beat returns false the turn
      * ends. beginDealerTurn and drawUpTo are called once here, not again in the
      * tick path (takeTurn stays headless-only for the tests). Same tick delay,
@@ -348,6 +359,9 @@ class GamePanel extends JPanel {
         }
         enemy.refreshActionPoints();
         dealerPlayedCard = null;
+        slingerRepositionPlan = null;
+        slingerRepositionIndex = 0;
+        slingerSecondSnipe = false;
         if (enemy.getType() == Enemy.EnemyType.SLINGER) {
             enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
         } else if (enemy.getType() == Enemy.EnemyType.DEALER) {
@@ -393,13 +407,38 @@ class GamePanel extends JPanel {
                 finishEnemyTurn();
                 break;
             case ENEMY_TURN_STAGE_SNIPE:
-                enemy.doSnipeIfAligned(board, player);
+                if (!enemy.doSnipeIfAligned(board, player) && !slingerSecondSnipe) {
+                    // v2: not aligned - plan a reposition-to-fire walk once;
+                    // the steps tick out, then this stage runs again to fire.
+                    if (slingerRepositionPlan == null) {
+                        slingerRepositionPlan = enemy.repositionPlan(
+                                board, player.getRow(), player.getCol());
+                        slingerRepositionIndex = 0;
+                    }
+                    if (slingerRepositionIndex < slingerRepositionPlan.size()) {
+                        enemyTurnStage = ENEMY_TURN_STAGE_REPOSITION;
+                        break;
+                    }
+                }
                 checkOutcome();
                 if (phase != GamePhase.Phase.PLAYING) {
                     finishEnemyTurn();
                     return;
                 }
                 enemyTurnStage = ENEMY_TURN_STAGE_FLEE;
+                break;
+            case ENEMY_TURN_STAGE_REPOSITION:
+                // One planned step per tick. Movement only (no damage), so no
+                // outcome check is needed; the dead-enemy guard above still
+                // covers the skip key. When the plan is exhausted, the next
+                // SNIPE beat fires the shot (it never re-plans).
+                enemy.doRepositionStep(board, player,
+                        slingerRepositionPlan.get(slingerRepositionIndex));
+                slingerRepositionIndex++;
+                if (slingerRepositionIndex >= slingerRepositionPlan.size()) {
+                    slingerSecondSnipe = true;
+                    enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
+                }
                 break;
             case ENEMY_TURN_STAGE_FLEE:
                 boolean moreFleeing = enemy.doFleeStep(board, player);

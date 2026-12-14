@@ -8,10 +8,14 @@ import org.junit.jupiter.api.Test;
 
 /**
  * SlingerTest class
- * Behavior tests for the Slinger's takeTurn AI: a 1-AP snipe that fires when
- * the Slinger shares the player's row or column with no table between (tables
- * block line of sight entirely; no range limit; damage = preset attack 3),
- * followed by 1-AP-per-step flee movement that maximizes the resulting
+ * Behavior tests for the Slinger's takeTurn AI (v2, Dec 13): a 1-AP snipe
+ * that fires when the Slinger shares the player's row or column with no
+ * table between (tables block line of sight entirely; no range limit; damage
+ * = preset attack 3); when not aligned, a 1- or 2-step reposition-to-fire
+ * walk (legal steps avoid spikes and the player's tile and never end at
+ * Manhattan distance 1; fewest steps first, up/down/left/right order), then
+ * the snipe fires; then 1-AP-per-step flee movement that maximizes the
+ * resulting
  * Manhattan distance (in bounds, not a table, never the player's tile, row
  * wins ties). Spikes are skipped EXCEPT when every non-spike step ends
  * orthogonally adjacent (then the best spike step is taken, dealing 3 damage
@@ -57,30 +61,29 @@ class SlingerTest {
         assertEquals(0, enemy.getCol());
     }
 
-    // --- Not aligned: no snipe, flee increases distance ---
+    // --- Not aligned: v2 repositions two steps, then fires ---
 
-    // Slinger (3,0), player (5,3): not same row or column, no snipe. Three flee
-    // steps increase Manhattan distance from 5 to 8 (to corner (0,0)).
+    // Slinger (3,0), player (5,3): not aligned. v2 (Dec 13 - this pin amended
+    // from the v1 "no snipe, pure flee" behavior it was frozen on): the plan
+    // is (4,0),(5,0) - the only 2-step walk ending on a clear line (row 5,
+    // tiles (5,1),(5,2) are floor). The snipe fires for 3; no AP left to flee.
     @Test
-    void notAlignedFleeIncreasesDistance() {
+    void notAlignedRepositionsTwoStepsThenFires() {
         Board board = new Board();
         Player player = new Player(5, 3);
         Enemy enemy = new Enemy(Enemy.EnemyType.SLINGER, 3, 0);
 
-        int before = manhattan(enemy.getRow(), enemy.getCol(), player.getRow(), player.getCol());
         enemy.takeTurn(board, player);
-        int after = manhattan(enemy.getRow(), enemy.getCol(), player.getRow(), player.getCol());
 
-        // No snipe: player HP unchanged.
-        assertEquals(20, player.getHealth());
-        // Distance strictly increased.
-        assertTrue(after > before);
-        // All 3 AP spent on flee (no snipe).
-        assertEquals(0, enemy.getActionPoints());
-        // Ended in corner (0,0), farthest from (5,3).
-        assertEquals(0, enemy.getRow());
+        // Reposition + snipe: player took 3.
+        assertEquals(17, player.getHealth());
+        // Walked the plan to (5,0).
+        assertEquals(5, enemy.getRow());
         assertEquals(0, enemy.getCol());
-        assertEquals(8, after);
+        // 3 - 2 steps - 1 snipe = 0 AP (no flee possible).
+        assertEquals(0, enemy.getActionPoints());
+        // Never touched a spike.
+        assertEquals(14, enemy.getHealth());
     }
 
     // --- Flee avoids spikes when safe steps exist ---
@@ -222,12 +225,13 @@ class SlingerTest {
         assertEquals(2, enemy.getActionPoints());
     }
 
-    // --- AP math: no snipe, three flee steps ---
+    // --- AP math: 2-step reposition + snipe spends exactly 3 AP ---
 
-    // Slinger (3,0), player (5,3): not aligned, no snipe. All 3 AP go to flee
-    // steps (3 tiles), ending at (0,0) with 0 AP.
+    // Slinger (3,0), player (5,3): v2 (Dec 13 - amended from the v1
+    // "no snipe, three flee steps" pin). Plan (4,0),(5,0) then snipe:
+    // 3 - 1 - 1 - 1 = 0 AP, player takes 3.
     @Test
-    void apMathNoSnipeThreeFleeSteps() {
+    void apMathTwoRepositionStepsPlusSnipe() {
         Board board = new Board();
         Player player = new Player(5, 3);
         Enemy enemy = new Enemy(Enemy.EnemyType.SLINGER, 3, 0);
@@ -235,9 +239,57 @@ class SlingerTest {
         enemy.takeTurn(board, player);
 
         assertEquals(0, enemy.getActionPoints());
-        assertEquals(20, player.getHealth());
-        assertEquals(0, enemy.getRow());
+        assertEquals(17, player.getHealth());
+        assertEquals(5, enemy.getRow());
         assertEquals(0, enemy.getCol());
+    }
+
+    // --- v2: one-step reposition, fires, then flees with the leftover AP ---
+
+    // Slinger (3,3), player (1,4): not aligned. Up is a spike, down is a
+    // table, left aligns nowhere; one step right to (3,4) shares the player's
+    // column with a clear line through (2,4). Snipe fires for 3 (1 step + 1
+    // snipe = 2 AP), then the leftover 1 AP flees: from (3,4) the only
+    // distance-increasing step is down to (4,4).
+    @Test
+    void oneStepRepositionThenFireThenFleeLeftover() {
+        Board board = new Board();
+        Player player = new Player(1, 4);
+        Enemy enemy = new Enemy(Enemy.EnemyType.SLINGER, 3, 3);
+
+        enemy.takeTurn(board, player);
+
+        assertEquals(17, player.getHealth());
+        assertEquals(4, enemy.getRow());
+        assertEquals(4, enemy.getCol());
+        assertEquals(0, enemy.getActionPoints());
+        assertEquals(14, enemy.getHealth());
+    }
+
+    // --- v2: never steps into melee range to shoot ---
+
+    // Slinger (3,3), player (4,4): the only aligned 1-step tile is (3,4)
+    // (the player's column), but it sits at Manhattan distance 1 - doubly
+    // excluded, since reposition steps never end adjacent AND a snipe line
+    // excludes both endpoints so an adjacent "line" is empty anyway. Every
+    // other step is blocked (spike up, table down) or aligns nowhere, and
+    // the only 2-step line (row 4 from (4,2)) is blocked by the table at
+    // (4,3). No plan: pure flee, no snipe.
+    @Test
+    void noRepositionIntoMeleeRange() {
+        Board board = new Board();
+        Player player = new Player(4, 4);
+        Enemy enemy = new Enemy(Enemy.EnemyType.SLINGER, 3, 3);
+
+        enemy.takeTurn(board, player);
+
+        // No snipe ever fired.
+        assertEquals(20, player.getHealth());
+        // Pure flee ran instead: three distance-increasing steps up/left.
+        assertEquals(1, enemy.getRow());
+        assertEquals(2, enemy.getCol());
+        assertEquals(0, enemy.getActionPoints());
+        assertEquals(14, enemy.getHealth());
     }
 
     // --- AP math: snipe + two flee steps ---

@@ -329,7 +329,15 @@ class Enemy {
 
         refreshActionPoints();
         if (type == EnemyType.SLINGER) {
-            doSnipeIfAligned(board, player);
+            if (!doSnipeIfAligned(board, player)) {
+                List<int[]> plan = repositionPlan(board, player.getRow(), player.getCol());
+                for (int[] step : plan) {
+                    doRepositionStep(board, player, step);
+                }
+                if (!plan.isEmpty()) {
+                    doSnipeIfAligned(board, player);
+                }
+            }
             while (doFleeStep(board, player)) {
                 // one tile per step; the loop re-checks AP each time
             }
@@ -418,14 +426,25 @@ class Enemy {
     }
 
     /*
-     * Slinger turn, composed of: refresh, one snipe evaluation
-     * (doSnipeIfAligned), then as many flee steps as fit
-     * (doFleeStep). The net Slinger behavior is:
+     * Slinger turn v2, composed of: refresh, one snipe evaluation
+     * (doSnipeIfAligned); when that does not fire, a reposition-to-fire plan
+     * (repositionPlan + doRepositionStep per planned step, then the snipe
+     * evaluation again); then as many flee steps as fit (doFleeStep). The net
+     * Slinger behavior is:
      *
      * Snipe: 1 AP, once per turn. When sharing a row or column with the
      * player with no table between (tables block line of sight; there is no
      * range limit), the Slinger deals its preset attack damage to the player.
-     * When not aligned, it does not snipe and spends no AP on it.
+     *
+     * Reposition (v2): when not aligned, if a 1- or 2-step legal walk ends on
+     * a tile with a clear line to the player, the Slinger walks it (1 AP per
+     * step) and then fires. A reposition step must be in bounds, not a table,
+     * not a spike, never the player's tile, and never end at Manhattan
+     * distance 1 (it does not step into melee range to shoot). Candidate
+     * order is deterministic: fewest steps first, directions tried
+     * up/down/left/right (row axis first). On a 7x7 this fires most turns;
+     * counter-play is breaking lines with the tables or approaching
+     * diagonally (adjacent = it can only flee).
      *
      * Flee: 1 AP per step while AP remains. Each step moves one tile
      * maximizing the resulting Manhattan distance from the player (in bounds,
@@ -457,19 +476,29 @@ class Enemy {
      * are in the same package.
      */
     List<int[]> snipeLine(Board board, int playerRow, int playerCol) {
+        return snipeLineFrom(board, this.row, this.col, playerRow, playerCol);
+    }
+
+    /*
+     * Pure static core of snipeLine: the line of sight FROM an arbitrary tile
+     * (fromRow, fromCol), so repositionPlan can test hypothetical positions
+     * without moving the Slinger. Same rules: aligned only, tables block.
+     */
+    static List<int[]> snipeLineFrom(Board board, int fromRow, int fromCol,
+                                     int playerRow, int playerCol) {
         List<int[]> line = new ArrayList<>();
-        boolean sameRow = this.row == playerRow;
-        boolean sameCol = this.col == playerCol;
+        boolean sameRow = fromRow == playerRow;
+        boolean sameCol = fromCol == playerCol;
         if (!sameRow && !sameCol) {
             return line;
         }
 
         // Walk from just past this tile toward the player. A table anywhere
         // between blocks line of sight: return empty (no snipe, no telegraph).
-        int stepR = sameRow ? 0 : ((playerRow > this.row) ? 1 : -1);
-        int stepC = sameRow ? ((playerCol > this.col) ? 1 : -1) : 0;
-        int r = this.row + stepR;
-        int c = this.col + stepC;
+        int stepR = sameRow ? 0 : ((playerRow > fromRow) ? 1 : -1);
+        int stepC = sameRow ? ((playerCol > fromCol) ? 1 : -1) : 0;
+        int r = fromRow + stepR;
+        int c = fromCol + stepC;
 
         while (r != playerRow || c != playerCol) {
             if (r < 0 || r >= Board.SIZE || c < 0 || c >= Board.SIZE) {
@@ -499,6 +528,92 @@ class Enemy {
             return false;
         }
         player.takeDamage(attack);
+        actionPoints -= 1;
+        return true;
+    }
+
+    /*
+     * Pure: plans the Slinger's reposition-to-fire walk (v2). Returns 1 or 2
+     * steps whose final tile has a clear snipe line to the player (tested
+     * with snipeLineFrom without moving), or an empty list when no such walk
+     * exists. A step is legal when the tile is in bounds, not a table, not a
+     * spike, not the player's tile, and not at Manhattan distance 1 from the
+     * player (the Slinger never steps into melee range to shoot). Candidates
+     * are tried in a fixed deterministic order: all 1-step plans first
+     * (fewest steps wins), directions up/down/left/right (row axis first).
+     * Requires enough AP for the steps plus the snipe itself.
+     */
+    List<int[]> repositionPlan(Board board, int playerRow, int playerCol) {
+        List<int[]> plan = new ArrayList<>();
+        int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        if (actionPoints >= 2) { // 1 step + snipe
+            for (int[] d : dirs) {
+                int r1 = this.row + d[0];
+                int c1 = this.col + d[1];
+                if (!repositionStepLegal(board, r1, c1, playerRow, playerCol)) {
+                    continue;
+                }
+                if (!snipeLineFrom(board, r1, c1, playerRow, playerCol).isEmpty()) {
+                    plan.add(new int[] {r1, c1});
+                    return plan;
+                }
+            }
+        }
+        if (actionPoints >= 3) { // 2 steps + snipe
+            for (int[] d1 : dirs) {
+                int r1 = this.row + d1[0];
+                int c1 = this.col + d1[1];
+                if (!repositionStepLegal(board, r1, c1, playerRow, playerCol)) {
+                    continue;
+                }
+                for (int[] d2 : dirs) {
+                    int r2 = r1 + d2[0];
+                    int c2 = c1 + d2[1];
+                    if (!repositionStepLegal(board, r2, c2, playerRow, playerCol)) {
+                        continue;
+                    }
+                    if (!snipeLineFrom(board, r2, c2, playerRow, playerCol).isEmpty()) {
+                        plan.add(new int[] {r1, c1});
+                        plan.add(new int[] {r2, c2});
+                        return plan;
+                    }
+                }
+            }
+        }
+        return plan;
+    }
+
+    // One reposition step is legal when the tile is in bounds, not a table,
+    // not a spike, not the player's tile, and not Manhattan-adjacent to the
+    // player (keeps the Slinger out of melee range; distance 0 is impossible
+    // because the player's tile is excluded).
+    private boolean repositionStepLegal(Board board, int r, int c,
+                                        int playerRow, int playerCol) {
+        if (r < 0 || r >= Board.SIZE || c < 0 || c >= Board.SIZE) {
+            return false;
+        }
+        Board.TileType tile = board.getTile(r, c);
+        if (tile == Board.TileType.TABLE || tile == Board.TileType.SPIKE) {
+            return false;
+        }
+        if (r == playerRow && c == playerCol) {
+            return false;
+        }
+        return Math.abs(playerRow - r) + Math.abs(playerCol - c) != 1;
+    }
+
+    /*
+     * Executes one step of a repositionPlan: 1 AP, moves onto the planned
+     * tile. Trusts the plan (planned steps avoid spikes, so no spike damage
+     * path is needed here). Returns false without spending AP when out of AP.
+     */
+    boolean doRepositionStep(Board board, Player player, int[] step) {
+        if (actionPoints < 1) {
+            return false;
+        }
+        setFacingFromDelta(step[0] - this.row, step[1] - this.col);
+        this.row = step[0];
+        this.col = step[1];
         actionPoints -= 1;
         return true;
     }
