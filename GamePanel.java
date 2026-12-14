@@ -207,6 +207,7 @@ class GamePanel extends JPanel {
     private static final int FX_SHOVE_MS = 560;
     private static final int FX_HEAL_MS = 700;
     private static final int FX_CHIP_MS = 620;
+    private static final int FX_DASH_MS = 450;
     private static final Color FX_CREAM = Color.decode("#ffe9b3");
     private static final Color FX_RED = Color.decode("#ff4d4d");
     private static final Color FX_HEAL_GREEN = Color.decode("#4dff88");
@@ -225,7 +226,7 @@ class GamePanel extends JPanel {
     // One attack effect: a kind, the logical tile endpoints, the shove
     // direction (SHOVE only), and its age in ms.
     private static final class AttackFx {
-        enum Kind { SLASH, PUNCH, CLUB_SHOT, SNIPE_CHIP, SHOVE, HEAL }
+        enum Kind { SLASH, PUNCH, CLUB_SHOT, SNIPE_CHIP, SHOVE, HEAL, DASH }
         final Kind kind;
         final int fromR, fromC, toR, toC;
         final int pushDr, pushDc;
@@ -793,8 +794,17 @@ class GamePanel extends JPanel {
         int pc = player.getCol();
         int er = enemy.getRow();
         int ec = enemy.getCol();
+        // A distant diamond is a DASH: its effect is the player's own move,
+        // so the FX runs from the old player tile to the landing - never
+        // anything at the enemy's tile (that read as a push on the enemy).
+        boolean dashed = selected.getSuit() == Card.Suit.DIAMONDS
+                && Math.abs(er - pr) + Math.abs(ec - pc) > 1;
         CardEffects.playFromHand(player, enemy, board, deck, selectedIndex);
-        spawnPlayerCardFx(selected, pr, pc, er, ec);
+        if (dashed) {
+            spawnAttackFx(AttackFx.Kind.DASH, pr, pc, player.getRow(), player.getCol(), 0, 0);
+        } else {
+            spawnPlayerCardFx(selected, pr, pc, er, ec);
+        }
         selectedIndex = -1;
         walkQueue = null; // a diamond dash can move the player mid-queue
         checkOutcome();
@@ -2581,6 +2591,7 @@ class GamePanel extends JPanel {
             case CLUB_SHOT: life = FX_CLUB_MS; break;
             case SNIPE_CHIP: life = FX_CHIP_MS; break;
             case SHOVE: life = FX_SHOVE_MS; break;
+            case DASH: life = FX_DASH_MS; break;
             default: life = FX_HEAL_MS; break; // HEAL
         }
         attackFx.add(new AttackFx(kind, fromR, fromC, toR, toC, pushDr, pushDc, life));
@@ -2668,6 +2679,9 @@ class GamePanel extends JPanel {
                     break;
                 case SHOVE:
                     drawShoveFx(g, fx, x0, y0, x1, y1, cell, t, fade);
+                    break;
+                case DASH:
+                    drawDashFx(g, fx, x0, y0, x1, y1, cell, t, fade);
                     break;
                 default: // HEAL
                     drawHealFx(g, x1, y1, cell, t, fade);
@@ -2769,6 +2783,41 @@ class GamePanel extends JPanel {
 
     // Shove: a red diamond glyph slamming onto the target and carrying
     // through along the push direction, with two motion streaks behind it.
+    /*
+     * The diamond-dash effect: the played diamond glides from the player's
+     * old tile to the landing tile with two cream ghost trails behind it -
+     * the same travel language as the shove, but the endpoints are the
+     * PLAYER's tiles (nothing ever appears at the enemy).
+     */
+    private void drawDashFx(Graphics2D g, AttackFx fx, double x0, double y0,
+                            double x1, double y1, int cell, double t, double fade) {
+        double k = easeOut(Math.min(1, t / 0.7));
+        double x = x0 + (x1 - x0) * k;
+        double y = y0 + (y1 - y0) * k;
+        double gs = cell * 0.38;
+        for (int gh = 2; gh >= 1; gh--) {
+            double back = cell * 0.20 * gh;
+            double dx = (x1 - x0);
+            double dy = (y1 - y0);
+            double len = Math.max(1, Math.hypot(dx, dy));
+            g.setColor(withAlpha(FX_CREAM, 45 * gh));
+            drawSuit(g, Card.Suit.DIAMONDS,
+                    x - dx / len * back - gs / 2, y - dy / len * back - gs / 2, gs, gs);
+        }
+        g.setColor(withAlpha(FX_DIAMOND, (int) Math.round(255 * fade)));
+        drawSuit(g, Card.Suit.DIAMONDS, x - gs / 2, y - gs / 2, gs, gs);
+        // Arrival ring at the landing tile in the last stretch.
+        if (t > 0.7) {
+            double rt = (t - 0.7) / 0.3;
+            double ring = cell * (0.2 + 0.35 * rt);
+            g.setColor(withAlpha(FX_CREAM, (int) Math.round(200 * (1 - rt))));
+            g.setStroke(new BasicStroke(Math.max(1.5f, (float) (2.5 * scale))));
+            g.drawOval((int) Math.round(x1 - ring / 2), (int) Math.round(y1 - ring / 2),
+                    (int) Math.round(ring), (int) Math.round(ring));
+            g.setStroke(new BasicStroke(1f));
+        }
+    }
+
     private void drawShoveFx(Graphics2D g, AttackFx fx, double x0, double y0,
                              double x1, double y1, int cell, double t, double fade) {
         double x;
