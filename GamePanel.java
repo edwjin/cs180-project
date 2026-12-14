@@ -1,5 +1,6 @@
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
 import java.awt.event.KeyAdapter;
@@ -137,6 +138,14 @@ class GamePanel extends JPanel {
     // Hand index under the mouse, -1 when none. The hover acts like the
     // selection for the zone highlight and shows the preview numbers.
     private int hoverCardIndex = -1;
+    // Board tile under the mouse (-1 when off-board), and the BFS preview
+    // path to it (null when none). Click-to-move turns the preview into
+    // walkQueue, executed one step per two ticks.
+    private int hoverTileR = -1;
+    private int hoverTileC = -1;
+    private java.util.List<int[]> previewPath = null;
+    private java.util.List<int[]> walkQueue = null;
+    private int walkTick = 0;
     // Ease-out: the fraction of the remaining gap closed per 64ms tick. 0.6
     // settles a one-tile move in ~7 ticks (~450ms) so the walk cycle reads.
     private static final double VISUAL_EASE = 0.6;
@@ -282,10 +291,16 @@ class GamePanel extends JPanel {
         setFocusable(true);
         setBackground(color);
 
-        // Hovering a hand card shows its zone and preview numbers (C1).
+        // Hovering a hand card shows its zone and preview numbers (C1), and
+        // hovering the board shows the walk path; clicking walks it.
         addMouseMotionListener(new MouseMotionAdapter() {
             public void mouseMoved(MouseEvent e) {
                 updateHover(e.getX(), e.getY());
+            }
+        });
+        addMouseListener(new MouseAdapter() {
+            public void mousePressed(MouseEvent e) {
+                handleBoardClick(e.getX(), e.getY());
             }
         });
 
@@ -360,6 +375,7 @@ class GamePanel extends JPanel {
                 if (enemyTurnActive) {
                     return;
                 }
+                walkQueue = null; // any manual input cancels a queued walk
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_UP:
                     case KeyEvent.VK_W:
@@ -433,6 +449,7 @@ class GamePanel extends JPanel {
         // 64ms tick: ease the per-unit visual positions toward their logical
         // tile pixels, then repaint so the slide is visible.
         new Timer(64, e -> {
+            stepWalkQueue();
             easeVisuals();
             updateFloatingNumbers();
             updateAttackFx();
@@ -826,6 +843,39 @@ class GamePanel extends JPanel {
     }
 
     /*
+     * Executes the click-to-move queue one step per two ticks (~128ms per
+     * tile). Each step re-runs the normal move (AP cost, coins, spikes,
+     * enemy blocking all apply); the queue stops early when a step no longer
+     * moves the player (AP spent mid-walk, the enemy shifted into the path)
+     * or the phase left PLAYING (a spike bust mid-walk).
+     */
+    private void stepWalkQueue() {
+        if (walkQueue == null || walkQueue.isEmpty()) {
+            walkQueue = null;
+            return;
+        }
+        if (phase != GamePhase.Phase.PLAYING || enemyTurnActive || inShop || inTitle) {
+            walkQueue = null;
+            return;
+        }
+        walkTick++;
+        if (walkTick % 2 != 0) {
+            return;
+        }
+        int[] step = walkQueue.remove(0);
+        int br = player.getRow();
+        int bc = player.getCol();
+        player.move(board, step[0] - br, step[1] - bc, enemy);
+        checkOutcome();
+        checkStairs();
+        if (player.getRow() == br && player.getCol() == bc) {
+            walkQueue = null; // the step was blocked; stop the walk
+        } else if (walkQueue.isEmpty()) {
+            walkQueue = null;
+        }
+    }
+
+    /*
      * After a voluntary step: when the floor is cleared, stepping onto the
      * stairs descends - the run advances through the shop to the next floor.
      */
@@ -1061,6 +1111,10 @@ class GamePanel extends JPanel {
         // Preview numbers for the hovered/selected card (over the telegraph,
         // under the tokens).
         drawPreviewNumbers(g2d, gx, gy, cell);
+
+        // Click-to-move: the hovered walk path as dotted steps plus an AP
+        // cost plate at the destination.
+        drawPathPreview(g2d, gx, gy, cell);
 
         // Draw the player and enemy on top of the board, AT their eased visual
         // positions; the walk frames cycle only while a unit is still sliding.
@@ -1596,6 +1650,12 @@ class GamePanel extends JPanel {
      * filled border in a darker green than the felt.
      */
     private void drawTile(Graphics2D g, Board.TileType type, int x, int y, int w, int h) {
+        // VOID is off the table: a dark carved-out hole, no felt, no border.
+        if (type == Board.TileType.VOID) {
+            g.setColor(Color.decode("#1a120b"));
+            g.fillRect(x, y, w, h);
+            return;
+        }
         // Green felt base for every tile type; the sprite art layers on top.
         g.setColor(Color.decode("#2f7a30"));
         g.fillRect(x, y, w, h);
@@ -1674,6 +1734,64 @@ class GamePanel extends JPanel {
             hoverCardIndex = idx;
             repaint();
         }
+        updateBoardHover(idx == -1 ? mx : -1, idx == -1 ? my : -1);
+    }
+
+    /*
+     * Board half of the hover: when the mouse is over a reachable board tile
+     * (and no card is hovered or selected), compute the BFS preview path to
+     * it, truncated to the player's remaining AP. (-1, -1) clears the hover.
+     */
+    private void updateBoardHover(int mx, int my) {
+        int tr = -1;
+        int tc = -1;
+        java.util.List<int[]> path = null;
+        if (mx >= 0 && !inTitle && !inShop && phase == GamePhase.Phase.PLAYING
+                && !enemyTurnActive && walkQueue == null && player != null
+                && selectedIndex < 0 && lastCell > 0) {
+            int c = (mx - lastGx) / lastCell;
+            int r = (my - lastGy) / lastCell;
+            if (r >= 0 && r < Board.SIZE && c >= 0 && c < Board.SIZE
+                    && board.isWalkable(r, c)
+                    && !(r == player.getRow() && c == player.getCol())) {
+                java.util.List<int[]> full = Pathfind.shortestPath(board,
+                        player.getRow(), player.getCol(), r, c,
+                        enemy.isAlive() ? enemy.getRow() : -1,
+                        enemy.isAlive() ? enemy.getCol() : -1);
+                if (!full.isEmpty()) {
+                    int ap = player.getActionPoints();
+                    path = full.size() <= ap ? full : full.subList(0, ap);
+                    tr = r;
+                    tc = c;
+                }
+            }
+        }
+        if (tr != hoverTileR || tc != hoverTileC) {
+            hoverTileR = tr;
+            hoverTileC = tc;
+            previewPath = path;
+            repaint();
+        }
+    }
+
+    /*
+     * Click-to-move: a press on the hovered board tile turns the preview path
+     * into the walk queue; the 64ms tick then walks it one step at a time so
+     * the slide easing stays visible. Clicks anywhere else do nothing.
+     */
+    private void handleBoardClick(int mx, int my) {
+        if (previewPath == null || hoverTileR < 0 || walkQueue != null) {
+            return;
+        }
+        int c = (mx - lastGx) / lastCell;
+        int r = (my - lastGy) / lastCell;
+        if (r == hoverTileR && c == hoverTileC) {
+            walkQueue = new java.util.ArrayList<>(previewPath);
+            previewPath = null;
+            hoverTileR = -1;
+            hoverTileC = -1;
+            repaint();
+        }
     }
 
     // The card the preview system is showing: the selection wins, else hover.
@@ -1741,6 +1859,27 @@ class GamePanel extends JPanel {
             default:
                 break;
         }
+    }
+
+    /*
+     * Draws the click-to-move preview for the hovered tile: a dotted step
+     * trail (spike steps tinted red so the cost of the route is visible) and
+     * an AP cost plate at the destination. Nothing is drawn without a hover
+     * path. Read-only: no state changes.
+     */
+    private void drawPathPreview(Graphics2D g, int gx, int gy, int cell) {
+        if (previewPath == null || previewPath.isEmpty()) {
+            return;
+        }
+        for (int[] step : previewPath) {
+            boolean spike = board.getTile(step[0], step[1]) == Board.TileType.SPIKE;
+            g.setColor(spike ? new Color(220, 80, 80, 160) : new Color(255, 233, 179, 160));
+            int dot = Math.max(4, cell / 4);
+            g.fillOval(gx + step[1] * cell + (cell - dot) / 2,
+                    gy + step[0] * cell + (cell - dot) / 2, dot, dot);
+        }
+        int[] dest = previewPath.get(previewPath.size() - 1);
+        drawNumberPlate(g, gx, gy, cell, dest[0], dest[1], previewPath.size() + " AP");
     }
 
     // A small dark plate with a light-gold number, centered above the tile.
