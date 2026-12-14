@@ -2054,9 +2054,12 @@ class GamePanel extends JPanel {
                 break;
             case DIAMONDS:
                 if (CardEffects.tileDistance(player, enemy) > 1) {
-                    // Distant diamond = dash: show the landing tile.
+                    // Distant diamond = dash: mark the landing tile. The plate
+                    // is centered INSIDE the tile: drawNumberPlate anchors
+                    // above the tile, which would bleed onto the enemy when it
+                    // stands directly over the landing.
                     int[] landing = CardEffects.dashLanding(player, enemy, board, 2);
-                    drawNumberPlate(g, gx, gy, cell, landing[0], landing[1], "DASH");
+                    drawTilePlate(g, gx, gy, cell, landing[0], landing[1], "DASH");
                     break;
                 }
                 // Simulate the push (HEAVY_SHOVE included) to the resting tile.
@@ -2108,6 +2111,23 @@ class GamePanel extends JPanel {
         }
         int[] dest = previewPath.get(previewPath.size() - 1);
         drawNumberPlate(g, gx, gy, cell, dest[0], dest[1], previewPath.size() + " AP");
+    }
+
+    // A small dark plate with a light-gold label, centered INSIDE the tile
+    // (for destination markers like DASH, where 'above the tile' would land
+    // on a neighboring unit).
+    private void drawTilePlate(Graphics2D g, int gx, int gy, int cell,
+                               int row, int col, String label) {
+        g.setFont(g.getFont().deriveFont(Font.BOLD, Math.max(MIN_FONT, (float) (15 * scale))));
+        FontMetrics fm = g.getFontMetrics();
+        int pw = fm.stringWidth(label) + 12;
+        int ph = fm.getHeight() + 4;
+        int px = gx + col * cell + (cell - pw) / 2;
+        int py = gy + row * cell + (cell - ph) / 2;
+        g.setColor(new Color(0, 0, 0, 170));
+        g.fillRoundRect(px, py, pw, ph, 10, 10);
+        g.setColor(Color.decode("#ffe9b3"));
+        g.drawString(label, px + 6, py + fm.getAscent() + 2);
     }
 
     // A small dark plate with a light-gold number, centered above the tile.
