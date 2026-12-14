@@ -39,7 +39,7 @@ This is the right size because it changes gameplay and user decisions in each le
 | Title screen | HOUSE RULES screen on launch |
 | Win and lose screens | levels 1 + 2 win -> win message and payout; lose -> "YOU BUST" screen; level 3 win -> "YOU BEAT THE HOUSE" screen (win game) |
 | Restart without closing | R key: if mid-run, restarts level; after final win or loss, resets everything and goes back to title screen |
-| Statuses visible | HP; coins; AP; STAGE n/3 on left sidebar |
+| Statuses visible | HP/AP bars and Coins counter bottom left; enemy bars top right; stage n/3 top left |
 | Player controls | Arrows; 1 tile per AP; tables and grid edges block player |
 | Opponents | Bouncer, charge and close up fighting; Slinger, snipe and run away; Dealer plays the shared deck |
 | Things in world | tables block movement; spikes deal 3 damage; chips used in the shop |

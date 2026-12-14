@@ -287,6 +287,9 @@ class GamePanel extends JPanel {
                     case KeyEvent.VK_4:
                         handleSelect(3);
                         break;
+                    case KeyEvent.VK_5:
+                        handleSelect(4);
+                        break;
                     case KeyEvent.VK_SPACE:
                         handlePlay();
                         break;
