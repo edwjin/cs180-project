@@ -451,6 +451,31 @@ class Player {
     }
 
     /*
+     * Post-clear free walk (Dec 14, Edward): once the floor's champion is
+     * down, walking costs no AP - there is no fight left to budget for.
+     * Identical to move() otherwise: facing, the enemy-tile block, coins,
+     * spikes. Package-private: GamePanel calls it when the clear is handled.
+     */
+    void moveFree(Board board, int dRow, int dCol, Enemy enemy) {
+        setFacingFromDelta(dRow, dCol);
+        int newRow = row + dRow;
+        int newCol = col + dCol;
+        if (enemy != null && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+            return;
+        }
+        if (board.isWalkable(newRow, newCol)) {
+            this.row = newRow;
+            this.col = newCol;
+            applyEnteredTileEffects(board, newRow, newCol);
+        }
+    }
+
+    // True while the CHEAP_CYCLE free first cycle of the turn is unused.
+    public boolean hasFreeCycleLeft() {
+        return cheapCycle && firstCycleFree;
+    }
+
+    /*
      * One diamond-dash step (Dec 14): like move() but with no AP cost - the
      * dash is paid for by the card's play. Facing updates, the enemy's tile
      * blocks, and coins/spikes apply per tile entered. Package-private: only

@@ -397,7 +397,7 @@ class GamePanel extends JPanel {
                     case KeyEvent.VK_UP:
                     case KeyEvent.VK_W:
                         if (!tryDashTo(player.getRow() - 2, player.getCol())) {
-                            player.move(board, -1, 0, enemy);
+                            stepPlayer(-1, 0);
                         }
                         checkOutcome();
                         checkStairs();
@@ -405,7 +405,7 @@ class GamePanel extends JPanel {
                     case KeyEvent.VK_DOWN:
                     case KeyEvent.VK_S:
                         if (!tryDashTo(player.getRow() + 2, player.getCol())) {
-                            player.move(board, 1, 0, enemy);
+                            stepPlayer(1, 0);
                         }
                         checkOutcome();
                         checkStairs();
@@ -413,7 +413,7 @@ class GamePanel extends JPanel {
                     case KeyEvent.VK_LEFT:
                     case KeyEvent.VK_A:
                         if (!tryDashTo(player.getRow(), player.getCol() - 2)) {
-                            player.move(board, 0, -1, enemy);
+                            stepPlayer(0, -1);
                         }
                         checkOutcome();
                         checkStairs();
@@ -421,7 +421,7 @@ class GamePanel extends JPanel {
                     case KeyEvent.VK_RIGHT:
                     case KeyEvent.VK_D:
                         if (!tryDashTo(player.getRow(), player.getCol() + 2)) {
-                            player.move(board, 0, 1, enemy);
+                            stepPlayer(0, 1);
                         }
                         checkOutcome();
                         checkStairs();
@@ -482,6 +482,7 @@ class GamePanel extends JPanel {
         // tile pixels, then repaint so the slide is visible.
         new Timer(64, e -> {
             stepWalkQueue();
+            autoEndTurnIfSpent();
             easeVisuals();
             updateFloatingNumbers();
             updateAttackFx();
@@ -888,6 +889,42 @@ class GamePanel extends JPanel {
         phase = next;
     }
 
+    // One voluntary step: free once the floor is cleared (Edward, Dec 14 -
+    // no Enter-press bookkeeping just to reach the stairs), AP-costing while
+    // the champion still stands.
+    private void stepPlayer(int dRow, int dCol) {
+        if (clearHandled) {
+            player.moveFree(board, dRow, dCol, enemy);
+        } else {
+            player.move(board, dRow, dCol, enemy);
+        }
+    }
+
+    /*
+     * Auto end-of-turn (Dec 14, Edward): when the last AP is spent the turn
+     * rolls straight into the enemy's - no Enter press for a hand that can do
+     * nothing. Two guards: a queued walk finishes its (already spent) steps
+     * first, and an unused CHEAP_CYCLE free cycle is a real 0-AP action, so
+     * the turn waits for it. Post-clear (enemy dead) never auto-rolls: the
+     * free walk to the stairs is turnless.
+     */
+    private void autoEndTurnIfSpent() {
+        if (phase != GamePhase.Phase.PLAYING || enemyTurnActive || inShop || inTitle || inHelp) {
+            return;
+        }
+        if (player.getHealth() <= 0 || !enemy.isAlive() || walkQueue != null) {
+            return;
+        }
+        if (player.getActionPoints() > 0) {
+            return;
+        }
+        if (player.hasFreeCycleLeft() && !player.getHand().isEmpty()) {
+            return;
+        }
+        player.endTurn();
+        startEnemyTurn();
+    }
+
     /*
      * Executes the click-to-move queue one step per two ticks (~128ms per
      * tile). Each step re-runs the normal move (AP cost, coins, spikes,
@@ -911,7 +948,7 @@ class GamePanel extends JPanel {
         int[] step = walkQueue.remove(0);
         int br = player.getRow();
         int bc = player.getCol();
-        player.move(board, step[0] - br, step[1] - bc, enemy);
+        stepPlayer(step[0] - br, step[1] - bc);
         checkOutcome();
         checkStairs();
         if (player.getRow() == br && player.getCol() == bc) {
@@ -1279,9 +1316,10 @@ class GamePanel extends JPanel {
             {"THE TABLE",
                 "Spikes deal 3 to whoever enters. Coins are +1 chip - but the",
                 "house sweeps leftover coins the moment the floor clears.",
-                "Clear the champion and the STAIRS open at the top: descend."},
+                "Clear it and the STAIRS open at the top; walking is free then."},
             {"THE TURN",
                 "3 AP per turn: a step, a card, or a cycle each cost 1.",
+                "spend your last AP and the turn rolls on its own.",
                 "You draw 2 at the start of your turn; enemies draw too.",
                 "Watch facing - a melee hit from behind deals +2 TO EITHER SIDE.",
                 "A shove pushes a unit WITHOUT turning it."},
@@ -1924,7 +1962,8 @@ class GamePanel extends JPanel {
                         enemy.isAlive() ? enemy.getRow() : -1,
                         enemy.isAlive() ? enemy.getCol() : -1);
                 if (!full.isEmpty()) {
-                    int ap = player.getActionPoints();
+                    // Post-clear walking is free: never truncate to AP.
+                    int ap = clearHandled ? Integer.MAX_VALUE : player.getActionPoints();
                     path = full.size() <= ap ? full : full.subList(0, ap);
                     // The click target is the plate tile (the path's end),
                     // which may be short of the hovered tile when AP runs out.
@@ -2178,7 +2217,8 @@ class GamePanel extends JPanel {
                     gy + step[0] * cell + (cell - dot) / 2, dot, dot);
         }
         int[] dest = previewPath.get(previewPath.size() - 1);
-        drawNumberPlate(g, gx, gy, cell, dest[0], dest[1], previewPath.size() + " AP");
+        drawNumberPlate(g, gx, gy, cell, dest[0], dest[1],
+                clearHandled ? "FREE" : previewPath.size() + " AP");
     }
 
     // A small dark plate with a light-gold label, centered INSIDE the tile

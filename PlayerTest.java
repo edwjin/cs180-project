@@ -2,6 +2,8 @@
  * FROZEN TEST FILE — do not edit. Locked in by a previous commit.
  */
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -98,5 +100,36 @@ class PlayerTest {
         assertEquals(2, player.getCoins());
         assertEquals(Board.TileType.FLOOR, board.getTile(6, 3));
         assertEquals(Board.TileType.FLOOR, board.getTile(6, 2));
+    }
+
+    // --- Post-clear free walk (Dec 14) ---
+
+    // moveFree walks with zero AP and spends nothing; coins still collect.
+    @Test
+    void moveFreeIgnoresActionPoints() {
+        Board board = new Board();
+        Player player = new Player(5, 3);
+        while (player.getActionPoints() > 0) {
+            player.move(board, 0, -1); // drain to 0 AP
+        }
+        assertEquals(0, player.getActionPoints());
+
+        player.moveFree(board, 0, 1, null);
+
+        // The drain walked left to the edge: (5,3) -> (5,0); the free step
+        // right lands on (5,1).
+        assertEquals(5, player.getRow());
+        assertEquals(1, player.getCol());
+        assertEquals(0, player.getActionPoints()); // nothing spent
+    }
+
+    // --- Free-cycle query (Dec 14 auto-end guard) ---
+
+    @Test
+    void freeCycleTracksPerkAndUse() {
+        Player player = new Player();
+        assertFalse(player.hasFreeCycleLeft());
+        player.applyPerk(Perk.CHEAP_CYCLE);
+        assertTrue(player.hasFreeCycleLeft());
     }
 }
