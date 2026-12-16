@@ -45,6 +45,11 @@ class SpriteSheetTest {
             "bouncer_walk_side.png"     // faces RIGHT as-is
     };
 
+    // The art-pass tile sheets (Dec 14): a single-frame stairs and the
+    // six-frame coin spin, both at the repo top folder.
+    private static final String STAIRS_SHEET = "stairs.png";
+    private static final String COIN_SPIN_SHEET = "coin spin.png";
+
     // Loads a sheet directly via ImageIO for pixel-level cross-checks.
     private static BufferedImage rawImage(String filename) {
         try {
@@ -299,6 +304,42 @@ class SpriteSheetTest {
             assertTrue(differingPixels(ss.getFrame(0), ss.getFrame(1)) > 50,
                     sheet + ": frame 0 should be a different walk phase from frame 1");
         }
+    }
+
+    // --- The art-pass tile sheets (Dec 14) ---
+
+    // The stairs is a single 32x32 frame; the coin spin is a 64x96 2x3 grid.
+    @Test
+    void tileSheetsLoadWithExpectedLayouts() {
+        SpriteSheet stairs = SpriteSheet.load(STAIRS_SHEET);
+        assertNotNull(stairs, "stairs.png should load");
+        assertEquals(1, stairs.frameCount());
+        BufferedImage rawStairs = rawImage(STAIRS_SHEET);
+        assertEquals(32, rawStairs.getWidth());
+        assertEquals(32, rawStairs.getHeight());
+
+        SpriteSheet spin = SpriteSheet.load(COIN_SPIN_SHEET);
+        assertNotNull(spin, "coin spin.png should load");
+        assertEquals(6, spin.frameCount());
+        BufferedImage rawSpin = rawImage(COIN_SPIN_SHEET);
+        assertEquals(64, rawSpin.getWidth());
+        assertEquals(96, rawSpin.getHeight());
+    }
+
+    // The coin spin slices in reading order (left-to-right, top-to-bottom),
+    // and it is a real animation: the mid-spin frame differs from the start.
+    @Test
+    void coinSpinSlicesInReadingOrderAndAnimates() {
+        BufferedImage img = rawImage(COIN_SPIN_SHEET);
+        int c = cols(img);
+        SpriteSheet ss = SpriteSheet.load(COIN_SPIN_SHEET);
+        for (int i = 0; i < ss.frameCount(); i++) {
+            BufferedImage expected = img.getSubimage((i % c) * 32, (i / c) * 32, 32, 32);
+            assertEquals(0, differingPixels(ss.getFrame(i), expected),
+                    "coin spin frame " + i + " does not match its spec'd subimage region");
+        }
+        assertTrue(differingPixels(ss.getFrame(0), ss.getFrame(3)) > 0,
+                "coin spin frame 3 should differ from frame 0 (it is an animation)");
     }
 
     // --- The sheets are distinct assets, not copies of one image ---

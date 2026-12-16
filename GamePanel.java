@@ -126,6 +126,8 @@ class GamePanel extends JPanel {
     // May be null (missing PNG); tile art then falls back to the placeholder
     // fills and marks.
     private SpriteSheet boardPieces;
+    private SpriteSheet stairsSprite;
+    private SpriteSheet coinSpin;
 
     // Per-unit visual pixel positions (doubles) that ease toward each unit's
     // logical tile pixel, so movement slides instead of teleporting.
@@ -208,6 +210,8 @@ class GamePanel extends JPanel {
     private static final int FX_HEAL_MS = 700;
     private static final int FX_CHIP_MS = 620;
     private static final int FX_DASH_MS = 450;
+    // Coin-spin animation cadence: ~0.66s per full six-frame loop.
+    private static final int COIN_FRAME_MS = 110;
     private static final Color FX_CREAM = Color.decode("#ffe9b3");
     private static final Color FX_RED = Color.decode("#ff4d4d");
     private static final Color FX_HEAL_GREEN = Color.decode("#4dff88");
@@ -477,6 +481,8 @@ class GamePanel extends JPanel {
         slingerSheetSide = SpriteSheet.load("slinger_walk_side.png");
         dealerSheet = SpriteSheet.load("dealer_sprites.png");
         boardPieces = SpriteSheet.load("board_pieces.png");
+        stairsSprite = SpriteSheet.load("stairs.png");
+        coinSpin = SpriteSheet.load("coin spin.png");
 
         // 64ms tick: ease the per-unit visual positions toward their logical
         // tile pixels, then repaint so the slide is visible.
@@ -1867,35 +1873,45 @@ class GamePanel extends JPanel {
         g.setColor(Color.decode("#2f7a30"));
         g.fillRect(x, y, w, h);
 
-        // Layer the tile art from the board pieces sheet for TABLE, SPIKE, and
-        // COIN (frames 0, 1, and 2) on top of the green felt base. FLOOR stays
-        // plain; when the sheet is missing nothing further is drawn.
+        // Layer the tile art from the board pieces sheet for TABLE and SPIKE
+        // (frames 0 and 1) on top of the green felt base. FLOOR stays plain;
+        // when the sheet is missing nothing further is drawn.
         int frameIndex;
         switch (type) {
             case TABLE: frameIndex = 0; break;
             case SPIKE: frameIndex = 1; break;
-            case COIN:  frameIndex = 2; break;
             default:    frameIndex = -1; break;
         }
         if (boardPieces != null && frameIndex >= 0) {
-            Object oldHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            g.drawImage(boardPieces.getFrame(frameIndex), x, y, w, h, null);
-            if (oldHint != null) {
-                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldHint);
+            drawSpriteFrame(g, boardPieces.getFrame(frameIndex), x, y, w, h);
+        }
+
+        // COIN spins (art pass, Dec 14): the six-frame "coin spin" sheet in
+        // reading order, advanced by wall-clock time so every repaint animates.
+        // Falls back to the static board-pieces coin when the sheet is absent.
+        if (type == Board.TileType.COIN) {
+            if (coinSpin != null) {
+                int frame = (int) ((System.currentTimeMillis() / COIN_FRAME_MS)
+                        % coinSpin.frameCount());
+                drawSpriteFrame(g, coinSpin.getFrame(frame), x, y, w, h);
+            } else if (boardPieces != null) {
+                drawSpriteFrame(g, boardPieces.getFrame(2), x, y, w, h);
             }
         }
 
-        // STAIRS has no sprite frame: a code-drawn dark pit with three
-        // receding step edges (the descent affordance after a clear).
+        // STAIRS uses the girlfriend-drawn sprite when present (art pass,
+        // Dec 14); otherwise the original code-drawn pit with receding steps.
         if (type == Board.TileType.STAIRS) {
-            g.setColor(Color.decode("#1a120b"));
-            g.fillRect(x + 6, y + 6, w - 12, h - 12);
-            g.setColor(Color.decode("#8a6a45"));
-            for (int i = 0; i < 3; i++) {
-                int inset = 10 + i * 7;
-                g.fillRect(x + inset, y + inset, w - 2 * inset, 3);
+            if (stairsSprite != null) {
+                drawSpriteFrame(g, stairsSprite.getFrame(0), x, y, w, h);
+            } else {
+                g.setColor(Color.decode("#1a120b"));
+                g.fillRect(x + 6, y + 6, w - 12, h - 12);
+                g.setColor(Color.decode("#8a6a45"));
+                for (int i = 0; i < 3; i++) {
+                    int inset = 10 + i * 7;
+                    g.fillRect(x + inset, y + inset, w - 2 * inset, 3);
+                }
             }
         }
 
@@ -1906,6 +1922,19 @@ class GamePanel extends JPanel {
         g.fillRect(x, y + h - b, w, b);    // bottom
         g.fillRect(x, y, b, h);            // left
         g.fillRect(x + w - b, y, b, h);    // right
+    }
+
+    // Draws one 32x32 sprite frame scaled onto a tile, nearest-neighbor so
+    // the pixel art stays crisp. Used by every tile-art layer.
+    private void drawSpriteFrame(Graphics2D g, java.awt.image.BufferedImage frame,
+            int x, int y, int w, int h) {
+        Object oldHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.drawImage(frame, x, y, w, h, null);
+        if (oldHint != null) {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldHint);
+        }
     }
 
     /*

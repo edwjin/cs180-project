@@ -5,12 +5,15 @@ import javax.imageio.ImageIO;
 /**
  * SpriteSheet class
  * A window-free wrapper around a PNG sprite sheet made of 32x32 frames with
- * real alpha, laid out in a small grid and sliced in reading order (top row
- * left-to-right, then bottom row). Two layouts are supported:
+ * real alpha, laid out in a grid and sliced in reading order (left-to-right,
+ * top-to-bottom). ANY grid of 32x32 frames is accepted (both dimensions a
+ * positive multiple of 32, capped at 64 frames) - the art pipeline's only
+ * rule is the 32px frame size. Known sheets so far:
  *
- *   - 64x64 -> a 2-column x 2-row grid -> 4 frames (the player's walk cycle)
- *   - 32x64 -> a 1-column x 2-row grid -> 2 frames (top = frame 0 = stand,
- *     bottom = frame 1 = dash), the Bouncer's two-state sprite
+ *   - 64x64 -> 4 frames (the player's walk cycle)
+ *   - 32x64 -> 2 frames (the Bouncer's stand/dash two-state sprite)
+ *   - 32x32 -> 1 frame (static tiles, e.g. stairs.png)
+ *   - 64x96 -> 6 frames (the coin-spin animation, "coin spin.png")
  *
  * It loads a PNG by filename via ImageIO, slices the frames with
  * getSubimage((i % cols) * 32, (i / cols) * 32, 32, 32) (frame i read top to
@@ -75,7 +78,7 @@ class SpriteSheet {
      * images can be bundled inside a jar / jpackage app), falling back to a
      * file relative to the working directory (the dev flow). Slices it into
      * frames. Returns null when the image is missing, unreadable, not a valid
-     * image, or not a supported layout (exactly 64x64 or exactly 32x64) — the
+     * image, or not a grid of 32x32 frames — the
      * signal rendering uses to fall back to a vector token. No exception ever
      * escapes this method.
      */
@@ -90,9 +93,11 @@ class SpriteSheet {
             }
             int w = img.getWidth();
             int h = img.getHeight();
-            boolean isGrid2x2 = (w == 2 * FRAME_SIZE && h == 2 * FRAME_SIZE);
-            boolean isColumn1x2 = (w == FRAME_SIZE && h == 2 * FRAME_SIZE);
-            if (!isGrid2x2 && !isColumn1x2) {
+            // Any grid of 32x32 frames, capped at 64 frames as a sanity bound.
+            boolean gridOk = w >= FRAME_SIZE && h >= FRAME_SIZE
+                    && w % FRAME_SIZE == 0 && h % FRAME_SIZE == 0
+                    && (long) (w / FRAME_SIZE) * (h / FRAME_SIZE) <= 64;
+            if (!gridOk) {
                 return null;
             }
             // Re-render into a known ARGB canvas so getSubimage and transparency
