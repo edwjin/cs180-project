@@ -128,6 +128,7 @@ class GamePanel extends JPanel {
     private SpriteSheet boardPieces;
     private SpriteSheet stairsSprite;
     private SpriteSheet coinSpin;
+    private SpriteSheet coinStack;
 
     // Per-unit visual pixel positions (doubles) that ease toward each unit's
     // logical tile pixel, so movement slides instead of teleporting.
@@ -483,6 +484,7 @@ class GamePanel extends JPanel {
         boardPieces = SpriteSheet.load("board_pieces.png");
         stairsSprite = SpriteSheet.load("stairs.png");
         coinSpin = SpriteSheet.load("coin spin.png");
+        coinStack = SpriteSheet.load("coin stack.png");
 
         // 64ms tick: ease the per-unit visual positions toward their logical
         // tile pixels, then repaint so the slide is visible.
@@ -1873,17 +1875,22 @@ class GamePanel extends JPanel {
         g.setColor(Color.decode("#2f7a30"));
         g.fillRect(x, y, w, h);
 
-        // Layer the tile art from the board pieces sheet for TABLE and SPIKE
-        // (frames 0 and 1) on top of the green felt base. FLOOR stays plain;
-        // when the sheet is missing nothing further is drawn.
-        int frameIndex;
-        switch (type) {
-            case TABLE: frameIndex = 0; break;
-            case SPIKE: frameIndex = 1; break;
-            default:    frameIndex = -1; break;
+        // SPIKE art comes from the board pieces sheet (frame 1) on top of the
+        // green felt base. FLOOR stays plain; when the sheet is missing
+        // nothing further is drawn.
+        if (type == Board.TileType.SPIKE && boardPieces != null) {
+            drawSpriteFrame(g, boardPieces.getFrame(1), x, y, w, h);
         }
-        if (boardPieces != null && frameIndex >= 0) {
-            drawSpriteFrame(g, boardPieces.getFrame(frameIndex), x, y, w, h);
+
+        // TABLE blockers are the house's chip stack (art pass, Dec 14): a
+        // tall stack, deliberately NOT gold, so it never reads as the flat
+        // spinning pickup coin. Falls back to the old mini-table frame.
+        if (type == Board.TileType.TABLE) {
+            if (coinStack != null) {
+                drawSpriteFrame(g, coinStack.getFrame(0), x, y, w, h);
+            } else if (boardPieces != null) {
+                drawSpriteFrame(g, boardPieces.getFrame(0), x, y, w, h);
+            }
         }
 
         // COIN spins (art pass, Dec 14): the six-frame "coin spin" sheet in

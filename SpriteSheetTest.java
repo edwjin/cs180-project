@@ -49,6 +49,7 @@ class SpriteSheetTest {
     // six-frame coin spin, both at the repo top folder.
     private static final String STAIRS_SHEET = "stairs.png";
     private static final String COIN_SPIN_SHEET = "coin spin.png";
+    private static final String COIN_STACK_SHEET = "coin stack.png";
 
     // Loads a sheet directly via ImageIO for pixel-level cross-checks.
     private static BufferedImage rawImage(String filename) {
@@ -340,6 +341,22 @@ class SpriteSheetTest {
         }
         assertTrue(differingPixels(ss.getFrame(0), ss.getFrame(3)) > 0,
                 "coin spin frame 3 should differ from frame 0 (it is an animation)");
+    }
+
+    // The blocker chip stack is a single 32x32 frame and - the whole point of
+    // the redesign - reads nothing like the spinning pickup coin.
+    @Test
+    void coinStackLoadsAndDiffersFromPickupCoin() {
+        SpriteSheet stack = SpriteSheet.load(COIN_STACK_SHEET);
+        assertNotNull(stack, "coin stack.png should load");
+        assertEquals(1, stack.frameCount());
+        BufferedImage raw = rawImage(COIN_STACK_SHEET);
+        assertEquals(32, raw.getWidth());
+        assertEquals(32, raw.getHeight());
+
+        SpriteSheet spin = SpriteSheet.load(COIN_SPIN_SHEET);
+        assertTrue(differingPixels(stack.getFrame(0), spin.getFrame(0)) > 50,
+                "blocker stack should read clearly different from the pickup coin");
     }
 
     // --- The sheets are distinct assets, not copies of one image ---
