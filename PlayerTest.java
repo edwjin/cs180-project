@@ -123,6 +123,21 @@ class PlayerTest {
         assertEquals(0, player.getActionPoints()); // nothing spent
     }
 
+    // A dead enemy does not block its tile (Dec 14 playtest: the champion's
+    // invisible corpse at (1,3) walled off the corridor to the stairs).
+    @Test
+    void deadEnemyTileIsWalkable() {
+        Board board = new Board();
+        Player player = new Player(3, 3);
+        Enemy enemy = new Enemy(Enemy.EnemyType.BOUNCER, 2, 3);
+        enemy.takeDamage(enemy.getHealth());
+
+        player.move(board, -1, 0, enemy);
+
+        assertEquals(2, player.getRow());
+        assertEquals(3, player.getCol());
+    }
+
     // --- Free-cycle query (Dec 14 auto-end guard) ---
 
     @Test

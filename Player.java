@@ -438,7 +438,10 @@ class Player {
         }
         int newRow = row + dRow;
         int newCol = col + dCol;
-        if (enemy != null && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+        // A dead enemy is not drawn and does not block its tile (Dec 14:
+        // the champion's corpse walled off the stairs corridor - playtest).
+        if (enemy != null && enemy.isAlive()
+                && newRow == enemy.getRow() && newCol == enemy.getCol()) {
             return;
         }
         if (board.isWalkable(newRow, newCol)) {
@@ -460,7 +463,8 @@ class Player {
         setFacingFromDelta(dRow, dCol);
         int newRow = row + dRow;
         int newCol = col + dCol;
-        if (enemy != null && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+        if (enemy != null && enemy.isAlive()
+                && newRow == enemy.getRow() && newCol == enemy.getCol()) {
             return;
         }
         if (board.isWalkable(newRow, newCol)) {
@@ -485,7 +489,8 @@ class Player {
         setFacingFromDelta(dRow, dCol);
         int newRow = row + dRow;
         int newCol = col + dCol;
-        if (enemy != null && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+        if (enemy != null && enemy.isAlive()
+                && newRow == enemy.getRow() && newCol == enemy.getCol()) {
             return;
         }
         if (board.isWalkable(newRow, newCol)) {

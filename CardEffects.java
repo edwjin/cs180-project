@@ -350,15 +350,18 @@ class CardEffects {
         // deterministic tie order the auto-dash fallback relies on.
         List<int[]> landings = new ArrayList<>();
         int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        // A dead enemy ends no line and blocks no tile (Dec 14 corpse fix).
+        int er = enemy.isAlive() ? enemy.getRow() : -1;
+        int ec = enemy.isAlive() ? enemy.getCol() : -1;
         for (int[] d : dirs) {
             int r1 = player.getRow() + d[0];
             int c1 = player.getCol() + d[1];
-            if ((r1 == enemy.getRow() && c1 == enemy.getCol()) || !board.isWalkable(r1, c1)) {
+            if ((r1 == er && c1 == ec) || !board.isWalkable(r1, c1)) {
                 continue;
             }
             int r2 = player.getRow() + 2 * d[0];
             int c2 = player.getCol() + 2 * d[1];
-            if ((r2 == enemy.getRow() && c2 == enemy.getCol()) || !board.isWalkable(r2, c2)) {
+            if ((r2 == er && c2 == ec) || !board.isWalkable(r2, c2)) {
                 continue;
             }
             landings.add(new int[] {r2, c2});
