@@ -182,6 +182,13 @@ class Enemy {
         return health;
     }
 
+    // The run-scaled max health (type preset plus any floor bonus) - the HUD
+    // must show this, not the type preset, or a buffed champion reads as
+    // overhealed (Dec 14 playtest: the +8 Dealer displayed 16/8).
+    public int getMaxHealth() {
+        return maxHealth;
+    }
+
     public int getAttack() {
         return attack;
     }

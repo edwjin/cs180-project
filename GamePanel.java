@@ -1002,7 +1002,7 @@ class GamePanel extends JPanel {
             player.setPosition(StagePlan.PLAYER_SPAWN_ROW, StagePlan.PLAYER_SPAWN_COL);
             player.endTurn();
             player.startTurn(deck);
-            player.drawFloorBonus(deck); // EXTRA_POCKET: +1 card at floor start
+            player.drawFloorBonus(deck); // SPADE UP SLEEVE: floor starts loaded
         }
         int[] bonus = StagePlan.statBonusFor(stage);
         enemy = new Enemy(StagePlan.enemyTypeFor(stage),
@@ -1820,9 +1820,11 @@ class GamePanel extends JPanel {
         int top = stripTop + (stripH - blockH) / 2;
 
         int hp = isPlayer ? player.getHealth() : enemy.getHealth();
-        int maxHp = isPlayer ? Player.MAX_HEALTH : enemy.getType().getMaxHealth();
+        // Instance caps, not the type/base constants: floor bonuses scale the
+        // enemy's max HP, and IRON_HEART / SECOND_WIND scale the player's.
+        int maxHp = isPlayer ? player.getMaxHealth() : enemy.getMaxHealth();
         int ap = isPlayer ? player.getActionPoints() : enemy.getActionPoints();
-        int maxAp = isPlayer ? Player.MAX_ACTION_POINTS : Enemy.MAX_ACTION_POINTS;
+        int maxAp = isPlayer ? player.getMaxActionPoints() : Enemy.MAX_ACTION_POINTS;
 
         drawBarRow(g, label + " HP", left, top, barW, barH, hp, maxHp, Color.decode("#e53935"));
         drawBarRow(g, label + " AP", left, top + barH + rowGap, barW, barH, ap, maxAp, Color.decode("#42a5f5"));
