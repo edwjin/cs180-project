@@ -211,8 +211,9 @@ class GamePanel extends JPanel {
     private static final int FX_HEAL_MS = 700;
     private static final int FX_CHIP_MS = 620;
     private static final int FX_DASH_MS = 450;
-    // Coin-spin animation cadence: ~0.66s per full six-frame loop.
-    private static final int COIN_FRAME_MS = 110;
+    // Coin-spin animation cadence: ~1.3s per full six-frame loop (halved
+    // from 110ms/frame on Dec 14 playtest - the fast spin read as flicker).
+    private static final int COIN_FRAME_MS = 220;
     private static final Color FX_CREAM = Color.decode("#ffe9b3");
     private static final Color FX_RED = Color.decode("#ff4d4d");
     private static final Color FX_HEAL_GREEN = Color.decode("#4dff88");
