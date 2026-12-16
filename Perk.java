@@ -29,7 +29,7 @@ enum Perk {
     // Diamonds shove one extra tile.
     HEAVY_SHOVE(5, "HEAVY SHOVE", "Diamonds shove one extra tile."),
     // Draw one extra card when a floor begins.
-    EXTRA_POCKET(4, "EXTRA POCKET", "Draw an extra card when a floor begins."),
+    EXTRA_POCKET(4, "SPADE UP SLEEVE", "Start every floor with a spade in hand."),
     // Coin pickups also heal 1.
     LUCKY_CHIPS(3, "LUCKY CHIPS", "Each coin you grab also heals 1.");
 

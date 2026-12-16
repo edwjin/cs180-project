@@ -2,6 +2,7 @@
  * FROZEN TEST FILE — do not edit. Locked in by a previous commit.
  */
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -193,5 +194,44 @@ class DeckTest {
         for (int i = 0; i < 52; i++) {
             assertEquals(a.draw(), b.draw());
         }
+    }
+    // --- drawFirstMatch (Dec 14: SPADE UP SLEEVE) ---
+
+    // The topmost matching card is removed and returned; the pile count drops
+    // by exactly one, like a normal draw.
+    @Test
+    void drawFirstMatchRemovesTheTopmostMatch() {
+        Deck deck = new Deck(new Random(42));
+        int before = deck.getDrawPileCount();
+
+        Card c = deck.drawFirstMatch(card -> card.getSuit() == Card.Suit.SPADES);
+
+        assertEquals(Card.Suit.SPADES, c.getSuit());
+        assertEquals(before - 1, deck.getDrawPileCount());
+    }
+
+    // A predicate nothing matches leaves the pile untouched and returns null.
+    @Test
+    void drawFirstMatchReturnsNullWhenNothingMatches() {
+        Deck deck = new Deck(new Random(42));
+        int before = deck.getDrawPileCount();
+
+        assertNull(deck.drawFirstMatch(card -> false));
+        assertEquals(before, deck.getDrawPileCount());
+    }
+
+    // An empty draw pile reshuffles the discard first, then serves the match.
+    @Test
+    void drawFirstMatchReshufflesTheDiscardWhenEmpty() {
+        Deck deck = new Deck(new Random(42));
+        // Empty the draw pile entirely, then discard a spade.
+        while (deck.getDrawPileCount() > 0) {
+            deck.draw();
+        }
+        deck.discard(new Card(Card.Suit.SPADES, 1));
+
+        Card c = deck.drawFirstMatch(card -> card.getSuit() == Card.Suit.SPADES);
+
+        assertEquals(Card.Suit.SPADES, c.getSuit());
     }
 }

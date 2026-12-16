@@ -61,6 +61,29 @@ class Deck {
         return drawPile.remove(drawPile.size() - 1);
     }
 
+    /*
+     * Removes and returns the TOPMOST draw-pile card matching the predicate
+     * (the one that would be drawn soonest), without replacement. The draw
+     * pile is reshuffled from the discard first if empty, exactly as draw()
+     * does. Returns null when no draw-pile card matches. On success the deck's
+     * total card count drops by one, exactly like draw(). Used by the
+     * SPADE-UP-SLEEVE perk (Dec 14): a guaranteed floor-start spade.
+     */
+    public Card drawFirstMatch(java.util.function.Predicate<Card> predicate) {
+        if (drawPile.isEmpty()) {
+            if (discardPile.isEmpty()) {
+                return null;
+            }
+            reshuffleDiscardIntoDraw();
+        }
+        for (int i = drawPile.size() - 1; i >= 0; i--) {
+            if (predicate.test(drawPile.get(i))) {
+                return drawPile.remove(i);
+            }
+        }
+        return null;
+    }
+
     // Places a card face-up onto the discard pile.
     public void discard(Card card) {
         discardPile.add(card);

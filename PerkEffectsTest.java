@@ -1,4 +1,5 @@
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +12,7 @@ import org.junit.jupiter.api.Test;
  * Behavior tests for the six perks added with the Dec 13 endless run (the
  * starter set Edward picked, coin-priced in the shop): IRON_HEART raises max
  * HP and heals, SECOND_WIND raises max AP, LONG_BARREL softens club falloff,
- * HEAVY_SHOVE extends diamond pushes, EXTRA_POCKET draws a bonus card at
+ * HEAVY_SHOVE extends diamond pushes, EXTRA_POCKET (SPADE UP SLEEVE) pulls a spade at
  * floor start, LUCKY_CHIPS heals on coin pickup. All tests run window-free:
  * they only touch Player, Enemy, Board, Deck, Card, CardEffects, and Perk,
  * never GamePanel or any Swing component.
@@ -100,7 +101,7 @@ class PerkEffectsTest {
         assertEquals(5, enemy.getCol()); // one tile only - the table at (3,6) stops it
     }
 
-    // --- EXTRA POCKET: one bonus card at floor start, overflowing the hand cap by one ---
+    // --- SPADE UP SLEEVE: the floor-start bonus card is always a spade ---
 
     @Test
     void extraPocketDrawsOneBelowTheCap() {
@@ -115,13 +116,16 @@ class PerkEffectsTest {
         player.drawFloorBonus(deck);
 
         assertEquals(4, player.getHand().size());
+        assertTrue(player.getHand().stream().anyMatch(c -> c.getSuit() == Card.Suit.SPADES),
+                "the floor-start bonus must be a spade");
     }
 
-    // Dec 14 ruling (Edward): the bonus OVERFLOWS the cap - a cap-respecting
+    // Dec 14 rulings (Edward): the bonus OVERFLOWS the cap (a cap-respecting
     // draw never fires, because the floor-start turn-draw already refills to
-    // the cap. The perk text promises an extra card every floor.
+    // the cap), and the bonus card is always a SPADE - the approach turns are
+    // always loaded.
     @Test
-    void extraPocketOverflowsTheHandCap() {
+    void extraPocketOverflowsTheHandCapWithASpade() {
         Player player = new Player();
         Deck deck = new Deck(new Random(42));
         player.dealInitialHand(deck); // hand now at the cap (4)
@@ -130,6 +134,46 @@ class PerkEffectsTest {
         player.drawFloorBonus(deck);
 
         assertEquals(5, player.getHand().size());
+        assertTrue(player.getHand().stream().anyMatch(c -> c.getSuit() == Card.Suit.SPADES),
+                "the overflow card must be a spade");
+    }
+
+    // Edward's explicit constraint: the spade pull must never disturb the
+    // run-start club guarantee. Both guarantees hold in the same hand; the
+    // pull only ADDS a card.
+    @Test
+    void spadePullCoexistsWithTheOpeningClubGuarantee() {
+        Player player = new Player();
+        Deck deck = new Deck(new Random(42));
+        player.dealInitialHand(deck); // guarantees a club
+        player.applyPerk(Perk.EXTRA_POCKET);
+
+        player.drawFloorBonus(deck);
+
+        assertEquals(5, player.getHand().size());
+        assertTrue(player.getHand().stream().anyMatch(c -> c.getSuit() == Card.Suit.CLUBS),
+                "the opening-club guarantee must survive the spade pull");
+        assertTrue(player.getHand().stream().anyMatch(c -> c.getSuit() == Card.Suit.SPADES),
+                "the floor-start spade must be there too");
+    }
+
+    // When every spade is already spoken for (all in the hand / discard), the
+    // perk falls back to a plain draw rather than failing.
+    @Test
+    void spadePullFallsBackWhenNoSpadeRemains() {
+        Player player = new Player();
+        Deck deck = new Deck(new Random(42));
+        player.applyPerk(Perk.EXTRA_POCKET);
+        // Drain every spade from circulation into the player's hand.
+        Card c;
+        while ((c = deck.drawFirstMatch(card -> card.getSuit() == Card.Suit.SPADES)) != null) {
+            // discarded spades would reshuffle back in; park them out of play
+        }
+        int before = player.getHand().size();
+
+        player.drawFloorBonus(deck);
+
+        assertEquals(before + 1, player.getHand().size());
     }
 
     // --- LUCKY CHIPS: a coin pickup also heals 1 ---

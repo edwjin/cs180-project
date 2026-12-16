@@ -67,7 +67,7 @@ class Player {
     private int falloffReduction = 0;
     // HEAVY_SHOVE: diamonds push the enemy one extra tile.
     private int shoveBonus = 0;
-    // EXTRA_POCKET: draw one extra card when a floor begins.
+    // EXTRA_POCKET ("SPADE UP SLEEVE"): start every floor with a spade.
     private boolean floorBonusDraw = false;
     // LUCKY_CHIPS: coin pickups also heal 1.
     private boolean coinHeal = false;
@@ -245,6 +245,12 @@ class Player {
         return maxHealth;
     }
 
+    // The perk-scaled max AP (SECOND_WIND) - the HUD must show this, not the
+    // MAX_ACTION_POINTS constant, or the bar under-reads a raised cap.
+    public int getMaxActionPoints() {
+        return maxActionPoints;
+    }
+
     public int getFalloffReduction() {
         return falloffReduction;
     }
@@ -258,18 +264,25 @@ class Player {
     }
 
     /*
-     * EXTRA_POCKET hook: draws one card beyond the normal floor-start cadence.
-     * MAY OVERFLOW the hand limit by one (Dec 14, Edward's ruling): the
-     * floor-start turn-draw already refills to the cap, so a cap-respecting
-     * bonus would almost never fire - the perk's text promises an extra card
-     * every floor. The overflow is self-correcting (turn draws only refill to
-     * the limit), so the hand never exceeds handLimit + 1. Called by GamePanel
-     * in startStage.
+     * EXTRA_POCKET hook ("SPADE UP SLEEVE", Dec 14 rework, Edward): the first
+     * spade in the draw pile joins the hand at floor start - the approach
+     * turns are always loaded, so arrival at the flank always has its payoff
+     * card. Falls back to a plain draw when no spade remains in the pile
+     * (every spade is already in the hand). MAY OVERFLOW the hand limit by
+     * one (Dec 14 ruling): the floor-start turn-draw already refills to the
+     * cap, so a cap-respecting bonus would almost never fire; the overflow is
+     * self-correcting (turn draws only refill to the limit), so the hand never
+     * exceeds handLimit + 1. This never touches the run-start club guarantee
+     * (ensureOpeningClub): the club swap happens once at the initial deal,
+     * before any perk can be owned, and the pull here only ADDS a card.
+     * Called by GamePanel in startStage.
      */
     void drawFloorBonus(Deck deck) {
-        if (floorBonusDraw) {
-            hand.add(deck.draw());
+        if (!floorBonusDraw) {
+            return;
         }
+        Card spade = deck.drawFirstMatch(c -> c.getSuit() == Card.Suit.SPADES);
+        hand.add(spade != null ? spade : deck.draw());
     }
 
     // A defensive copy of the player's hand, in hand order (mirrors Deck.getDiscardPile).
