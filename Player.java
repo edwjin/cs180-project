@@ -258,11 +258,16 @@ class Player {
     }
 
     /*
-     * EXTRA_POCKET hook: draws one card beyond the normal floor-start cadence,
-     * still capped by the hand limit. Called by GamePanel in startStage.
+     * EXTRA_POCKET hook: draws one card beyond the normal floor-start cadence.
+     * MAY OVERFLOW the hand limit by one (Dec 14, Edward's ruling): the
+     * floor-start turn-draw already refills to the cap, so a cap-respecting
+     * bonus would almost never fire - the perk's text promises an extra card
+     * every floor. The overflow is self-correcting (turn draws only refill to
+     * the limit), so the hand never exceeds handLimit + 1. Called by GamePanel
+     * in startStage.
      */
     void drawFloorBonus(Deck deck) {
-        if (floorBonusDraw && hand.size() < handLimit) {
+        if (floorBonusDraw) {
             hand.add(deck.draw());
         }
     }

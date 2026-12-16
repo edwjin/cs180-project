@@ -100,7 +100,7 @@ class PerkEffectsTest {
         assertEquals(5, enemy.getCol()); // one tile only - the table at (3,6) stops it
     }
 
-    // --- EXTRA POCKET: one bonus card at floor start, capped by the hand limit ---
+    // --- EXTRA POCKET: one bonus card at floor start, overflowing the hand cap by one ---
 
     @Test
     void extraPocketDrawsOneBelowTheCap() {
@@ -117,16 +117,19 @@ class PerkEffectsTest {
         assertEquals(4, player.getHand().size());
     }
 
+    // Dec 14 ruling (Edward): the bonus OVERFLOWS the cap - a cap-respecting
+    // draw never fires, because the floor-start turn-draw already refills to
+    // the cap. The perk text promises an extra card every floor.
     @Test
-    void extraPocketRespectsTheHandCap() {
-        Player player = new Player(); // fresh player deals itself to the cap later;
+    void extraPocketOverflowsTheHandCap() {
+        Player player = new Player();
         Deck deck = new Deck(new Random(42));
         player.dealInitialHand(deck); // hand now at the cap (4)
         player.applyPerk(Perk.EXTRA_POCKET);
 
         player.drawFloorBonus(deck);
 
-        assertEquals(4, player.getHand().size());
+        assertEquals(5, player.getHand().size());
     }
 
     // --- LUCKY CHIPS: a coin pickup also heals 1 ---
