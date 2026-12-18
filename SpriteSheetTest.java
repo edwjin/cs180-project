@@ -49,7 +49,7 @@ class SpriteSheetTest {
     // six-frame coin spin, both at the repo top folder.
     private static final String STAIRS_SHEET = "stairs.png";
     private static final String COIN_SPIN_SHEET = "coin spin.png";
-    private static final String COIN_STACK_SHEET = "coin stack 2.png";
+    private static final String COIN_STACK_SHEET = "chip_stack.png";
 
     // Loads a sheet directly via ImageIO for pixel-level cross-checks.
     private static BufferedImage rawImage(String filename) {
@@ -348,7 +348,7 @@ class SpriteSheetTest {
     @Test
     void coinStackLoadsAndDiffersFromPickupCoin() {
         SpriteSheet stack = SpriteSheet.load(COIN_STACK_SHEET);
-        assertNotNull(stack, "coin stack 2.png should load");
+        assertNotNull(stack, "chip_stack.png should load");
         assertEquals(1, stack.frameCount());
         BufferedImage raw = rawImage(COIN_STACK_SHEET);
         assertEquals(32, raw.getWidth());

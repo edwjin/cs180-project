@@ -485,7 +485,7 @@ class GamePanel extends JPanel {
         boardPieces = SpriteSheet.load("board_pieces.png");
         stairsSprite = SpriteSheet.load("stairs.png");
         coinSpin = SpriteSheet.load("coin spin.png");
-        coinStack = SpriteSheet.load("coin stack 2.png");
+        coinStack = SpriteSheet.load("chip_stack.png");
 
         // 64ms tick: ease the per-unit visual positions toward their logical
         // tile pixels, then repaint so the slide is visible.
