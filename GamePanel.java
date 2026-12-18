@@ -10,7 +10,9 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -26,7 +28,13 @@ class GamePanel extends JPanel {
     // The board grid, the player, and the stage-one enemy; GamePanel only reads and draws them
     private Board board;
     private Player player;
+    // The selected player target plus every body at the table. Singleton floors
+    // (including every Dealer floor) keep the legacy turn path; a multi-body
+    // non-Dealer floor gets one HouseAI with shared AP and cards.
     private Enemy enemy;
+    private final List<Enemy> enemies = new ArrayList<>();
+    private HouseAI houseAI;
+    private Enemy hoverEnemy;
 
     // The shared card deck; the key handler needs access to it.
     private Deck deck;
@@ -133,7 +141,7 @@ class GamePanel extends JPanel {
     // Per-unit visual pixel positions (doubles) that ease toward each unit's
     // logical tile pixel, so movement slides instead of teleporting.
     private double playerVisualX, playerVisualY;
-    private double enemyVisualX, enemyVisualY;
+    private final Map<Enemy, double[]> enemyVisuals = new IdentityHashMap<>();
     // True right after a reset() until the next paint snaps the visuals to spawn.
     private boolean visualsNeedSnap = true;
     // Last computed board layout, cached so the 64ms tick can ease the visual
@@ -169,7 +177,7 @@ class GamePanel extends JPanel {
     // The HP of each fighter at the last repaint tick; a change since then
     // spawns a floating number above that fighter's tile. Armed in startStage.
     private int lastPlayerHp;
-    private int lastEnemyHp;
+    private final Map<Enemy, Integer> lastEnemyHps = new IdentityHashMap<>();
     // The active floating numbers, aged and pruned on the 64ms tick.
     private final ArrayList<FloatingNumber> floatingNumbers = new ArrayList<>();
 
@@ -389,7 +397,9 @@ class GamePanel extends JPanel {
                 // before the enemy-turn lockout so it works even while the
                 // enemy's turn is animating.
                 if (e.getKeyCode() == KeyEvent.VK_0) {
-                    enemy.takeDamage(enemy.getHealth());
+                    for (Enemy body : enemies) {
+                        body.takeDamage(body.getHealth());
+                    }
                     checkOutcome();
                     return;
                 }
@@ -450,6 +460,9 @@ class GamePanel extends JPanel {
                         break;
                     case KeyEvent.VK_5:
                         handleSelect(4);
+                        break;
+                    case KeyEvent.VK_TAB:
+                        cycleTarget();
                         break;
                     case KeyEvent.VK_SPACE:
                         handlePlay();
@@ -518,31 +531,112 @@ class GamePanel extends JPanel {
      * same lockout, same finish path.
      * A dead enemy skips the timer entirely and hands the turn back at once.
      */
+    private boolean anyLivingEnemies() {
+        for (Enemy body : enemies) {
+            if (body.isAlive()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Explicit target for keyboard play and the HUD. A dead target falls back
+    // to the first living body in spawn order; post-clear it may stay dead so
+    // Hearts and targetless Diamond dashes retain their old behavior.
+    private Enemy currentTarget() {
+        if (enemy != null && enemy.isAlive()) {
+            return enemy;
+        }
+        for (Enemy body : enemies) {
+            if (body.isAlive()) {
+                enemy = body;
+                return enemy;
+            }
+        }
+        return enemy;
+    }
+
+    private Enemy previewTarget() {
+        // A committed selection and SPACE always use the same explicit target.
+        // Hover inspection is only for an unselected card preview.
+        if (selectedIndex >= 0) {
+            return currentTarget();
+        }
+        return (hoverEnemy != null && hoverEnemy.isAlive()) ? hoverEnemy : currentTarget();
+    }
+
+    private Enemy enemyAt(int row, int col) {
+        for (Enemy body : enemies) {
+            if (body.isAlive() && body.getRow() == row && body.getCol() == col) {
+                return body;
+            }
+        }
+        return null;
+    }
+
+    private void cycleTarget() {
+        if (enemies.isEmpty()) {
+            return;
+        }
+        int start = enemies.indexOf(enemy);
+        for (int i = 1; i <= enemies.size(); i++) {
+            Enemy candidate = enemies.get((start + i + enemies.size()) % enemies.size());
+            if (candidate.isAlive()) {
+                enemy = candidate;
+                return;
+            }
+        }
+    }
+
+    private boolean playableOnAny(Card card) {
+        if (selectedIndex >= 0) {
+            return CardEffects.isPlayable(card, player, currentTarget(), board, enemies);
+        }
+        for (Enemy body : enemies) {
+            if (body.isAlive() && CardEffects.isPlayable(card, player, body, board, enemies)) {
+                return true;
+            }
+        }
+        return !anyLivingEnemies()
+                && CardEffects.isPlayable(card, player, currentTarget(), board, enemies);
+    }
+
+    private double[] visualFor(Enemy body) {
+        return enemyVisuals.computeIfAbsent(body,
+                b -> new double[] {lastGx + b.getCol() * lastCell,
+                        lastGy + b.getRow() * lastCell});
+    }
+
     private void startEnemyTurn() {
-        if (!enemy.isAlive()) {
+        if (!anyLivingEnemies()) {
             player.startTurn(deck);
             return;
         }
-        enemy.refreshActionPoints();
         enemyPlayedCard = null;
         slingerRepositionPlan = null;
         slingerRepositionIndex = 0;
         slingerSecondSnipe = false;
-        // All three enemies play cards now (Dec 13, signature primacy), so
-        // all three reset their card flags and draw 2 capped, not just the
-        // Dealer.
         hoverCardIndex = -1; // input locks during the enemy turn
         hoverTileR = -1;
         hoverTileC = -1;
+        hoverEnemy = null;
         previewPath = null;
-        enemy.beginCardTurn();
-        enemy.drawUpTo(deck);
-        if (enemy.getType() == Enemy.EnemyType.SLINGER) {
-            enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
-        } else if (enemy.getType() == Enemy.EnemyType.DEALER) {
-            enemyTurnStage = ENEMY_TURN_STAGE_DEALER;
+        if (houseAI != null) {
+            // One refresh and one draw for the whole House, never per body.
+            houseAI.beginTurn();
+            houseAI.drawUpTo();
         } else {
-            enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
+            // Singleton legacy path, including the unchanged Dealer.
+            enemy.refreshActionPoints();
+            enemy.beginCardTurn();
+            enemy.drawUpTo(deck);
+            if (enemy.getType() == Enemy.EnemyType.SLINGER) {
+                enemyTurnStage = ENEMY_TURN_STAGE_SNIPE;
+            } else if (enemy.getType() == Enemy.EnemyType.DEALER) {
+                enemyTurnStage = ENEMY_TURN_STAGE_DEALER;
+            } else {
+                enemyTurnStage = ENEMY_TURN_STAGE_CHARGE;
+            }
         }
         enemyTurnActive = true;
         enemyTurnTimer = new Timer(ENEMY_TURN_TICK_MS, e -> enemyTurnTick());
@@ -551,6 +645,10 @@ class GamePanel extends JPanel {
 
     // Runs the next granular step of the enemy's turn, then advances the stage.
     private void enemyTurnTick() {
+        if (houseAI != null) {
+            houseTurnTick();
+            return;
+        }
         // The enemy can die mid-animation (e.g. the grader skip key fires while
         // its turn is playing out). Stop the turn cleanly in that case so the
         // dead enemy takes no further steps.
@@ -764,6 +862,38 @@ class GamePanel extends JPanel {
         }
     }
 
+    // One shared-House action per timer tick. HouseAction carries the acting
+    // body and pre-effect geometry, so multi-enemy FX need no singleton guess.
+    private void houseTurnTick() {
+        if (player.getHealth() <= 0 || houseAI.isCleared()) {
+            checkOutcome();
+            finishEnemyTurn();
+            return;
+        }
+        HouseAI.HouseAction action = houseAI.doNextBeat(board, player);
+        if (action == null) {
+            checkOutcome();
+            finishEnemyTurn();
+            return;
+        }
+        if (action.kind == HouseAI.HouseAction.Kind.CARD) {
+            enemyPlayedCard = action.card;
+            spawnEnemyCardFx(action.card, action.fromRow, action.fromCol,
+                    action.toRow, action.toCol);
+        } else if (action.kind == HouseAI.HouseAction.Kind.PUNCH) {
+            spawnAttackFx(AttackFx.Kind.PUNCH, action.fromRow, action.fromCol,
+                    action.toRow, action.toCol, 0, 0);
+        } else if (action.kind == HouseAI.HouseAction.Kind.SNIPE) {
+            spawnAttackFx(AttackFx.Kind.SNIPE_CHIP, action.fromRow, action.fromCol,
+                    action.toRow, action.toCol, 0, 0);
+        }
+        checkOutcome();
+        currentTarget();
+        if (phase != GamePhase.Phase.PLAYING || clearHandled || houseAI.isCleared()) {
+            finishEnemyTurn();
+        }
+    }
+
     // Stops the enemy-turn timer, unlocks player input, and runs the existing
     // startTurn path only when the phase is still PLAYING (a terminal phase
     // means the game is over and no new turn begins).
@@ -803,21 +933,22 @@ class GamePanel extends JPanel {
             return;
         }
         Card selected = hand.get(selectedIndex);
-        if (!CardEffects.isPlayable(selected, player, enemy, board)) {
+        Enemy target = currentTarget();
+        if (!CardEffects.isPlayable(selected, player, target, board, enemies)) {
             return;
         }
         // Capture both units' tiles BEFORE the effect runs: a diamond shove
         // moves the enemy, and the FX must still fly to the pre-shove tile.
         int pr = player.getRow();
         int pc = player.getCol();
-        int er = enemy.getRow();
-        int ec = enemy.getCol();
+        int er = target.getRow();
+        int ec = target.getCol();
         // A distant diamond is a DASH: its effect is the player's own move,
         // so the FX runs from the old player tile to the landing - never
         // anything at the enemy's tile (that read as a push on the enemy).
         boolean dashed = selected.getSuit() == Card.Suit.DIAMONDS
                 && Math.abs(er - pr) + Math.abs(ec - pc) > 1;
-        CardEffects.playFromHand(player, enemy, board, deck, selectedIndex);
+        CardEffects.playFromHand(player, target, board, deck, selectedIndex, enemies);
         if (dashed) {
             spawnAttackFx(AttackFx.Kind.DASH, pr, pc, player.getRow(), player.getCol(), 0, 0);
         } else {
@@ -826,6 +957,7 @@ class GamePanel extends JPanel {
         selectedIndex = -1;
         walkQueue = null; // a diamond dash can move the player mid-queue
         checkOutcome();
+        currentTarget();
         checkStairs(); // a diamond dash can end on the descent tile
     }
 
@@ -883,7 +1015,7 @@ class GamePanel extends JPanel {
             phase = GamePhase.Phase.LOST;
             return;
         }
-        GamePhase.Phase next = GamePhase.evaluate(player, enemy);
+        GamePhase.Phase next = GamePhase.evaluate(player, enemies);
         if (next == GamePhase.Phase.WON && !StagePlan.isFinalStage(currentStage)) {
             if (!clearHandled) {
                 clearHandled = true;
@@ -895,6 +1027,9 @@ class GamePanel extends JPanel {
             }
             return;
         }
+        if (next == GamePhase.Phase.PLAYING) {
+            currentTarget();
+        }
         phase = next;
     }
 
@@ -903,9 +1038,9 @@ class GamePanel extends JPanel {
     // the champion still stands.
     private void stepPlayer(int dRow, int dCol) {
         if (clearHandled) {
-            player.moveFree(board, dRow, dCol, enemy);
+            player.moveFreeGroup(board, dRow, dCol, enemies);
         } else {
-            player.move(board, dRow, dCol, enemy);
+            player.moveGroup(board, dRow, dCol, enemies);
         }
     }
 
@@ -921,7 +1056,7 @@ class GamePanel extends JPanel {
         if (phase != GamePhase.Phase.PLAYING || enemyTurnActive || inShop || inTitle || inHelp) {
             return;
         }
-        if (player.getHealth() <= 0 || !enemy.isAlive() || walkQueue != null) {
+        if (player.getHealth() <= 0 || !anyLivingEnemies() || walkQueue != null) {
             return;
         }
         if (player.getActionPoints() > 0) {
@@ -1005,34 +1140,31 @@ class GamePanel extends JPanel {
             player.startTurn(deck);
             player.drawFloorBonus(deck); // SPADE UP SLEEVE: floor starts loaded
         }
-        int[] bonus = StagePlan.statBonusFor(stage);
-        enemy = new Enemy(StagePlan.enemyTypeFor(stage),
-                StagePlan.ENEMY_SPAWN_ROW, StagePlan.ENEMY_SPAWN_COL, bonus[0], bonus[1]);
-        // Give each fresh unit its own sheets (any may be null -> fallback).
-        // The Bouncer uses its dedicated two-state sheets; the Slinger uses its
-        // own 4-frame walk cycle; the DEALER gets one static view per facing
-        // (pinned single-frame sheets, cell 3 never used).
+        enemies.clear();
+        enemyVisuals.clear();
+        lastEnemyHps.clear();
+        houseAI = null;
+        hoverEnemy = null;
         player.setSpriteSheets(playerSheetDown, playerSheetUp, playerSheetSide);
-        if (enemy.getType() == Enemy.EnemyType.BOUNCER) {
-            enemy.setSpriteSheets(bouncerSheetDown, bouncerSheetUp, bouncerSheetSide);
-        } else if (enemy.getType() == Enemy.EnemyType.SLINGER) {
-            enemy.setSpriteSheets(slingerSheetDown, slingerSheetUp, slingerSheetSide);
+        for (StagePlan.EnemySpec spec : StagePlan.enemiesFor(stage)) {
+            Enemy body = new Enemy(spec.type, spec.row, spec.col, spec.hpBonus, spec.attackBonus);
+            configureEnemy(body);
+            enemies.add(body);
+        }
+        enemy = enemies.get(0);
+        if (enemies.size() > 1) {
+            houseAI = new HouseAI(enemies, deck);
+            houseAI.dealInitialHand();
         } else {
-            // DEALER: static image per facing. A 1-frame sheet makes the shared
-            // draw path render that fixed frame while sliding and at rest, so
-            // the frame never advances. The side view reuses cell 2 and is
-            // mirrored for LEFT by the existing draw logic.
-            SpriteSheet dDown = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 0) : null;
-            SpriteSheet dUp = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 1) : null;
-            SpriteSheet dSide = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 2) : null;
-            enemy.setSpriteSheets(dDown, dUp, dSide);
+            if (enemy.getType() == Enemy.EnemyType.DEALER) {
+                // The Dealer holds 6 cards and stays on its untouched solo path.
+                enemy.setHandLimit(6);
+            }
+            enemy.dealInitialHand(deck);
         }
-        if (enemy.getType() == Enemy.EnemyType.DEALER) {
-            // The Dealer holds 6 cards; set the cap before the initial deal so
-            // dealInitialHand draws up to it.
-            enemy.setHandLimit(6);
+        for (Enemy body : enemies) {
+            lastEnemyHps.put(body, body.getHealth());
         }
-        enemy.dealInitialHand(deck);
         clearHandled = false;
         stageMessage = null;
         inHelp = false;
@@ -1045,12 +1177,26 @@ class GamePanel extends JPanel {
         // first tick does not mistake the stage change for a big heal.
         floatingNumbers.clear();
         lastPlayerHp = player.getHealth();
-        lastEnemyHp = enemy.getHealth();
         if (enemyTurnActive) {
             enemyTurnTimer.stop();
             enemyTurnActive = false;
         }
         repaint();
+    }
+
+    // Gives every body its own view of the shared sprite sheets.
+    private void configureEnemy(Enemy body) {
+        if (body.getType() == Enemy.EnemyType.BOUNCER) {
+            body.setSpriteSheets(bouncerSheetDown, bouncerSheetUp, bouncerSheetSide);
+        } else if (body.getType() == Enemy.EnemyType.SLINGER) {
+            body.setSpriteSheets(slingerSheetDown, slingerSheetUp, slingerSheetSide);
+        } else {
+            // DEALER: one fixed frame per facing; cell 3 is never used.
+            SpriteSheet dDown = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 0) : null;
+            SpriteSheet dUp = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 1) : null;
+            SpriteSheet dSide = (dealerSheet != null) ? SpriteSheet.fixedFrame(dealerSheet, 2) : null;
+            body.setSpriteSheets(dDown, dUp, dSide);
+        }
     }
 
     /*
@@ -1096,11 +1242,14 @@ class GamePanel extends JPanel {
         double pty = lastGy + player.getRow() * lastCell;
         playerVisualX = easeStep(playerVisualX, ptx);
         playerVisualY = easeStep(playerVisualY, pty);
-        if (enemy.isAlive()) {
-            double etx = lastGx + enemy.getCol() * lastCell;
-            double ety = lastGy + enemy.getRow() * lastCell;
-            enemyVisualX = easeStep(enemyVisualX, etx);
-            enemyVisualY = easeStep(enemyVisualY, ety);
+        for (Enemy body : enemies) {
+            if (body.isAlive()) {
+                double etx = lastGx + body.getCol() * lastCell;
+                double ety = lastGy + body.getRow() * lastCell;
+                double[] visual = visualFor(body);
+                visual[0] = easeStep(visual[0], etx);
+                visual[1] = easeStep(visual[1], ety);
+            }
         }
     }
 
@@ -1181,8 +1330,10 @@ class GamePanel extends JPanel {
         if (visualsNeedSnap) {
             playerVisualX = gx + player.getCol() * cell;
             playerVisualY = gy + player.getRow() * cell;
-            enemyVisualX = gx + enemy.getCol() * cell;
-            enemyVisualY = gy + enemy.getRow() * cell;
+            for (Enemy body : enemies) {
+                enemyVisuals.put(body, new double[] {gx + body.getCol() * cell,
+                        gy + body.getRow() * cell});
+            }
             visualsNeedSnap = false;
         }
 
@@ -1215,12 +1366,16 @@ class GamePanel extends JPanel {
         double pty = gy + player.getRow() * cell;
         player.draw(g2d, playerVisualX, playerVisualY, cell,
                 isSliding(playerVisualX, playerVisualY, ptx, pty));
-        if (enemy.isAlive()) {
-            double etx = gx + enemy.getCol() * cell;
-            double ety = gy + enemy.getRow() * cell;
-            enemy.draw(g2d, enemyVisualX, enemyVisualY, cell,
-                    isSliding(enemyVisualX, enemyVisualY, etx, ety));
+        for (Enemy body : enemies) {
+            if (body.isAlive()) {
+                double etx = gx + body.getCol() * cell;
+                double ety = gy + body.getRow() * cell;
+                double[] visual = visualFor(body);
+                body.draw(g2d, visual[0], visual[1], cell,
+                        isSliding(visual[0], visual[1], etx, ety));
+            }
         }
+        drawTargetIndicator(g2d, gx, gy, cell);
 
         // Attack effects on top of the fighters (suit glyphs, slash, chip),
         // then floating combat numbers above everything on the board; both
@@ -1329,12 +1484,12 @@ class GamePanel extends JPanel {
             {"THE TURN",
                 "3 AP per turn: a step, a card, or a cycle each cost 1.",
                 "spend your last AP and the turn rolls on its own.",
-                "You draw 2 at the start of your turn; enemies draw too.",
+                "You draw 2; a multi-enemy House shares one hand and 3 AP.",
                 "Watch facing - a melee hit from behind deals +2 TO EITHER SIDE.",
-                "A shove pushes a unit WITHOUT turning it."},
+                "A shove never turns; a body-blocked shove slams +2, House too."},
             {"CONTROLS",
                 "ARROWS/WASD move - 1-5 select - SPACE play - X cycle - ENTER end turn",
-                "a selected distant diamond: ARROWS dash that way",
+                "TAB changes target - a selected distant diamond: ARROWS dash",
                 "CLICK walks a path, selects a card, or plays the selected card",
                 "RIGHT-CLICK a card cycles it - ESC clears the selection",
                 "R forfeits the run - 0 skips the fight"}
@@ -1591,15 +1746,16 @@ class GamePanel extends JPanel {
             return;
         }
         Card selected = hand.get(idx);
-        Color fill = CardEffects.isPlayable(selected, player, enemy, board)
+        Enemy target = previewTarget();
+        Color fill = CardEffects.isPlayable(selected, player, target, board, enemies)
                 ? ZONE_PLAYABLE
                 : ZONE_UNPLAYABLE;
         if (selected.getSuit() == Card.Suit.DIAMONDS
-                && CardEffects.tileDistance(player, enemy) > 1) {
+                && CardEffects.tileDistance(player, target) > 1) {
             // Dash v2: highlight every legal landing tile - the player picks
             // one with a click (Dec 14).
             g.setColor(fill);
-            for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
+            for (int[] landing : CardEffects.dashLandings(player, target, board, enemies)) {
                 g.fillRect(gx + landing[1] * cell, gy + landing[0] * cell, cell, cell);
             }
             return;
@@ -1608,6 +1764,22 @@ class GamePanel extends JPanel {
             g.setColor(fill);
             g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
         }
+    }
+
+    // Light-blue target ring: only needed when the table has multiple bodies.
+    private void drawTargetIndicator(Graphics2D g, int gx, int gy, int cell) {
+        Enemy target = currentTarget();
+        if (enemies.size() <= 1 || target == null || !target.isAlive()) {
+            return;
+        }
+        g.setColor(CARD_SELECT_BORDER);
+        int inset = Math.max(2, cell / 16);
+        int width = Math.max(2, cell / 24);
+        Stroke oldStroke = g.getStroke();
+        g.setStroke(new BasicStroke(width));
+        g.drawRect(gx + target.getCol() * cell + inset, gy + target.getRow() * cell + inset,
+                cell - 2 * inset, cell - 2 * inset);
+        g.setStroke(oldStroke);
     }
 
     /*
@@ -1620,21 +1792,23 @@ class GamePanel extends JPanel {
      * is dead or the line/path is empty. Read-only: no state changes.
      */
     private void drawTelegraph(Graphics2D g, int gx, int gy, int cell) {
-        if (!enemy.isAlive()) {
-            return;
-        }
-        List<int[]> path;
-        if (enemy.getType() == Enemy.EnemyType.SLINGER) {
-            path = enemy.snipeLine(board, player.getRow(), player.getCol());
-        } else if (enemy.getType() == Enemy.EnemyType.BOUNCER) {
-            path = enemy.chargePath(board, player.getRow(), player.getCol());
-        } else {
-            // DEALER: no telegraph; the face-up hand is its information game.
-            return;
-        }
-        for (int[] tile : path) {
-            g.setColor(CHARGE_TELEGRAPH);
-            g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
+        for (Enemy body : enemies) {
+            if (!body.isAlive()) {
+                continue;
+            }
+            List<int[]> path;
+            if (body.getType() == Enemy.EnemyType.SLINGER) {
+                path = body.snipeLine(board, player.getRow(), player.getCol());
+            } else if (body.getType() == Enemy.EnemyType.BOUNCER) {
+                path = body.chargePath(board, player.getRow(), player.getCol());
+            } else {
+                // DEALER: no telegraph; the face-up hand is its information game.
+                continue;
+            }
+            for (int[] tile : path) {
+                g.setColor(CHARGE_TELEGRAPH);
+                g.fillRect(gx + tile[1] * cell, gy + tile[0] * cell, cell, cell);
+            }
         }
     }
 
@@ -1749,7 +1923,7 @@ class GamePanel extends JPanel {
     }
 
     private void drawEnemyHand(Graphics2D g, int w) {
-        int count = enemy.getHandCount();
+        int count = (houseAI != null) ? houseAI.getHandCount() : enemy.getHandCount();
         if (count == 0) {
             return;
         }
@@ -1802,7 +1976,7 @@ class GamePanel extends JPanel {
     private void drawEnemyStats(Graphics2D g, int w, int h) {
         int barW = (int) (160 * scale);
         int left = w - barW - 34;
-        drawFighterBars(g, enemy.getType().name(), left, 0, barW, false);
+        drawFighterBars(g, currentTarget().getType().name(), left, 0, barW, false);
     }
 
     /*
@@ -1824,11 +1998,13 @@ class GamePanel extends JPanel {
         // Instance caps, not the type/base constants: floor bonuses scale the
         // enemy's max HP, and IRON_HEART / SECOND_WIND scale the player's.
         int maxHp = isPlayer ? player.getMaxHealth() : enemy.getMaxHealth();
-        int ap = isPlayer ? player.getActionPoints() : enemy.getActionPoints();
+        int ap = isPlayer ? player.getActionPoints()
+                : (houseAI != null ? houseAI.getActionPoints() : enemy.getActionPoints());
         int maxAp = isPlayer ? player.getMaxActionPoints() : Enemy.MAX_ACTION_POINTS;
 
         drawBarRow(g, label + " HP", left, top, barW, barH, hp, maxHp, Color.decode("#e53935"));
-        drawBarRow(g, label + " AP", left, top + barH + rowGap, barW, barH, ap, maxAp, Color.decode("#42a5f5"));
+        String apLabel = (!isPlayer && houseAI != null) ? "HOUSE AP" : label + " AP";
+        drawBarRow(g, apLabel, left, top + barH + rowGap, barW, barH, ap, maxAp, Color.decode("#42a5f5"));
 
         if (isPlayer) {
             int coinsY = top + 2 * barH + 2 * rowGap + fm.getAscent();
@@ -1978,6 +2154,7 @@ class GamePanel extends JPanel {
     private void updateBoardHover(int mx, int my) {
         int tr = -1;
         int tc = -1;
+        Enemy nextHover = null;
         java.util.List<int[]> path = null;
         if (mx >= 0 && !inTitle && !inShop && phase == GamePhase.Phase.PLAYING
                 && !enemyTurnActive && walkQueue == null && player != null
@@ -1985,6 +2162,9 @@ class GamePanel extends JPanel {
             int c = (mx - lastGx) / lastCell;
             int r = (my - lastGy) / lastCell;
             boolean onBoard = r >= 0 && r < Board.SIZE && c >= 0 && c < Board.SIZE;
+            if (onBoard) {
+                nextHover = enemyAt(r, c);
+            }
             if (onBoard && selectedIndex >= 0) {
                 // A selection suspends the walk preview, but the tile under
                 // the mouse is still tracked so the DASH plate can follow it.
@@ -1997,9 +2177,7 @@ class GamePanel extends JPanel {
             } else if (onBoard && board.isWalkable(r, c)
                     && !(r == player.getRow() && c == player.getCol())) {
                 java.util.List<int[]> full = Pathfind.shortestPath(board,
-                        player.getRow(), player.getCol(), r, c,
-                        enemy.isAlive() ? enemy.getRow() : -1,
-                        enemy.isAlive() ? enemy.getCol() : -1);
+                        player.getRow(), player.getCol(), r, c, enemies);
                 if (!full.isEmpty()) {
                     // Post-clear walking is free: never truncate to AP.
                     int ap = clearHandled ? Integer.MAX_VALUE : player.getActionPoints();
@@ -2012,9 +2190,10 @@ class GamePanel extends JPanel {
                 }
             }
         }
-        if (tr != hoverTileR || tc != hoverTileC) {
+        if (tr != hoverTileR || tc != hoverTileC || nextHover != hoverEnemy) {
             hoverTileR = tr;
             hoverTileC = tc;
+            hoverEnemy = nextHover;
             previewPath = path;
             repaint();
         }
@@ -2034,15 +2213,16 @@ class GamePanel extends JPanel {
             return false;
         }
         Card sel = hand.get(selectedIndex);
+        Enemy target = currentTarget();
         if (sel.getSuit() != Card.Suit.DIAMONDS
-                || CardEffects.tileDistance(player, enemy) <= 1) {
+                || CardEffects.tileDistance(player, target) <= 1) {
             return false;
         }
-        for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
+        for (int[] landing : CardEffects.dashLandings(player, target, board, enemies)) {
             if (landing[0] == r && landing[1] == c) {
                 int pr = player.getRow();
                 int pc = player.getCol();
-                CardEffects.playDash(sel, player, enemy, board, deck, r, c);
+                CardEffects.playDash(sel, player, target, board, deck, r, c, enemies);
                 spawnAttackFx(AttackFx.Kind.DASH, pr, pc,
                         player.getRow(), player.getCol(), 0, 0);
                 selectedIndex = -1;
@@ -2069,7 +2249,7 @@ class GamePanel extends JPanel {
             return;
         }
         if (inTitle || inShop || phase != GamePhase.Phase.PLAYING || enemyTurnActive
-                || player == null) {
+                || player == null || lastCell <= 0) {
             return;
         }
         int handIdx = handIndexAt(mx, my);
@@ -2090,19 +2270,28 @@ class GamePanel extends JPanel {
             repaint();
             return;
         }
+        int boardC = (mx - lastGx) / lastCell;
+        int boardR = (my - lastGy) / lastCell;
+        Enemy clicked = (boardR >= 0 && boardR < Board.SIZE
+                && boardC >= 0 && boardC < Board.SIZE) ? enemyAt(boardR, boardC) : null;
+        if (clicked != null) {
+            enemy = clicked;
+        }
         if (selectedIndex >= 0) {
             List<Card> hand = player.getHand();
             Card sel = (selectedIndex < hand.size()) ? hand.get(selectedIndex) : null;
             if (sel != null && sel.getSuit() == Card.Suit.DIAMONDS
-                    && CardEffects.tileDistance(player, enemy) > 1) {
+                    && CardEffects.tileDistance(player, currentTarget()) > 1) {
                 // Chosen-tile dash: only a click on a legal landing fires.
-                int c = (mx - lastGx) / lastCell;
-                int r = (my - lastGy) / lastCell;
-                tryDashTo(r, c);
+                tryDashTo(boardR, boardC);
                 repaint();
                 return;
             }
             handlePlay();
+            repaint();
+            return;
+        }
+        if (clicked != null) {
             repaint();
             return;
         }
@@ -2169,26 +2358,27 @@ class GamePanel extends JPanel {
             return;
         }
         Card card = hand.get(idx);
-        if (!CardEffects.isPlayable(card, player, enemy, board)) {
+        Enemy target = previewTarget();
+        if (!CardEffects.isPlayable(card, player, target, board, enemies)) {
             return;
         }
         switch (card.getSuit()) {
             case SPADES:
                 int spadeDamage = CardEffects.meleeDamage(card);
-                boolean flanked = CardEffects.isFlanked(enemy.getRow(), enemy.getCol(),
-                        enemy.getFacing(), player.getRow(), player.getCol());
+                boolean flanked = CardEffects.isFlanked(target.getRow(), target.getCol(),
+                        target.getFacing(), player.getRow(), player.getCol());
                 if (flanked) {
                     spadeDamage += CardEffects.FLANK_BONUS;
                 }
                 // Naming the bonus on the plate is how the game teaches the
                 // rule (Dec 14): the number changes and the tag says why.
-                drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
+                drawNumberPlate(g, gx, gy, cell, target.getRow(), target.getCol(),
                         flanked ? spadeDamage + " FLANK" : Integer.toString(spadeDamage));
                 break;
             case CLUBS:
-                drawNumberPlate(g, gx, gy, cell, enemy.getRow(), enemy.getCol(),
+                drawNumberPlate(g, gx, gy, cell, target.getRow(), target.getCol(),
                         Integer.toString(CardEffects.rangedFalloff(card.getRank(),
-                                CardEffects.tileDistance(player, enemy),
+                                CardEffects.tileDistance(player, target),
                                 player.getFalloffReduction())));
                 break;
             case HEARTS:
@@ -2196,11 +2386,11 @@ class GamePanel extends JPanel {
                 drawNumberPlate(g, gx, gy, cell, player.getRow(), player.getCol(), "+" + heal);
                 break;
             case DIAMONDS:
-                if (CardEffects.tileDistance(player, enemy) > 1) {
+                if (CardEffects.tileDistance(player, target) > 1) {
                     // Dash v2: the DASH plate follows the mouse over the legal
                     // landing tiles (drawTilePlate = centered INSIDE the tile,
                     // never bleeding onto a neighbor unit).
-                    for (int[] landing : CardEffects.dashLandings(player, enemy, board)) {
+                    for (int[] landing : CardEffects.dashLandings(player, target, board, enemies)) {
                         if (landing[0] == hoverTileR && landing[1] == hoverTileC) {
                             drawTilePlate(g, gx, gy, cell, landing[0], landing[1], "DASH");
                             break;
@@ -2208,23 +2398,13 @@ class GamePanel extends JPanel {
                     }
                     break;
                 }
-                // Simulate the push (HEAVY_SHOVE included) to the resting tile.
-                int dRow = Integer.signum(enemy.getRow() - player.getRow());
-                int dCol = Integer.signum(enemy.getCol() - player.getCol());
-                int landR = enemy.getRow();
-                int landC = enemy.getCol();
-                for (int i = 0; i < 1 + player.getShoveBonus(); i++) {
-                    int nr = landR + dRow;
-                    int nc = landC + dCol;
-                    if (!board.isWalkable(nr, nc)) {
-                        break;
-                    }
-                    landR = nr;
-                    landC = nc;
-                }
+                // Simulate the push with every living body as a blocker.
+                int[] landing = CardEffects.shoveLanding(player, target, board, enemies);
+                int landR = landing[0];
+                int landC = landing[1];
                 int tier = CardEffects.shoveTier(card.getRank());
                 String label;
-                if (landR == enemy.getRow() && landC == enemy.getCol()) {
+                if (landR == target.getRow() && landC == target.getCol()) {
                     label = tier + "+" + CardEffects.WALL_SLAM_BONUS + " SLAM"; // pinned
                 } else if (board.getTile(landR, landC) == Board.TileType.SPIKE) {
                     label = tier + "+" + Player.SPIKE_DAMAGE;
@@ -2305,7 +2485,7 @@ class GamePanel extends JPanel {
         for (int i = 0; i < hand.size(); i++) {
             Card card = hand.get(i);
             // A card is playable only when its effect can happen AND AP remain.
-            boolean playable = apAvailable && CardEffects.isPlayable(card, player, enemy, board);
+            boolean playable = apAvailable && playableOnAny(card);
             boolean selected = (i == selectedIndex);
             int cardY = topY - (selected ? Math.max(2, (int) Math.round(SELECT_RAISE * scale)) : 0);
             drawCardFace(g, card, startX + i * (cardW + cardGap), cardY, cardW, cardH, selected, !playable);
@@ -2710,13 +2890,17 @@ class GamePanel extends JPanel {
                     ph < lastPlayerHp ? FLOAT_DAMAGE : FLOAT_HEAL);
             lastPlayerHp = ph;
         }
-        int eh = enemy.getHealth();
-        if (eh != lastEnemyHp) {
-            spawnFloatingNumber(enemyVisualX + lastCell / 2.0,
-                    enemyVisualY - FLOAT_OFFSET * scale,
-                    String.valueOf(Math.abs(eh - lastEnemyHp)),
-                    eh < lastEnemyHp ? FLOAT_DAMAGE : FLOAT_HEAL);
-            lastEnemyHp = eh;
+        for (Enemy body : enemies) {
+            int eh = body.getHealth();
+            int previous = lastEnemyHps.getOrDefault(body, eh);
+            if (eh != previous) {
+                double[] visual = visualFor(body);
+                spawnFloatingNumber(visual[0] + lastCell / 2.0,
+                        visual[1] - FLOAT_OFFSET * scale,
+                        String.valueOf(Math.abs(eh - previous)),
+                        eh < previous ? FLOAT_DAMAGE : FLOAT_HEAL);
+                lastEnemyHps.put(body, eh);
+            }
         }
         for (int i = floatingNumbers.size() - 1; i >= 0; i--) {
             FloatingNumber fn = floatingNumbers.get(i);

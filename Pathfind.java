@@ -26,11 +26,32 @@ class Pathfind {
      */
     static List<int[]> shortestPath(Board board, int fromR, int fromC,
                                     int toR, int toC, int blockR, int blockC) {
+        boolean[][] blocked = new boolean[Board.SIZE][Board.SIZE];
+        if (blockR >= 0 && blockR < Board.SIZE && blockC >= 0 && blockC < Board.SIZE) {
+            blocked[blockR][blockC] = true;
+        }
+        return shortestPath(board, fromR, fromC, toR, toC, blocked);
+    }
+
+    // Group overload: every living enemy is an extra blocked cell.
+    static List<int[]> shortestPath(Board board, int fromR, int fromC,
+                                    int toR, int toC, List<Enemy> enemies) {
+        boolean[][] blocked = new boolean[Board.SIZE][Board.SIZE];
+        for (Enemy enemy : enemies) {
+            if (enemy != null && enemy.isAlive()) {
+                blocked[enemy.getRow()][enemy.getCol()] = true;
+            }
+        }
+        return shortestPath(board, fromR, fromC, toR, toC, blocked);
+    }
+
+    private static List<int[]> shortestPath(Board board, int fromR, int fromC,
+                                            int toR, int toC, boolean[][] blocked) {
         List<int[]> empty = new ArrayList<>();
         if (fromR == toR && fromC == toC) {
             return empty;
         }
-        if (!board.isWalkable(toR, toC) || (toR == blockR && toC == blockC)) {
+        if (!board.isWalkable(toR, toC) || blocked[toR][toC]) {
             return empty;
         }
         boolean[][] visited = new boolean[Board.SIZE][Board.SIZE];
@@ -50,8 +71,7 @@ class Pathfind {
                 int nr = cur[0] + dirs[d][0];
                 int nc = cur[1] + dirs[d][1];
                 if (nr < 0 || nr >= Board.SIZE || nc < 0 || nc >= Board.SIZE
-                        || visited[nr][nc] || !board.isWalkable(nr, nc)
-                        || (nr == blockR && nc == blockC)) {
+                        || visited[nr][nc] || !board.isWalkable(nr, nc) || blocked[nr][nc]) {
                     continue;
                 }
                 visited[nr][nc] = true;

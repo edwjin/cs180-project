@@ -131,6 +131,13 @@ class CardEffects {
      * positional/health situation, not action points or hand membership.
      */
     public static boolean isPlayable(Card card, Player player, Enemy enemy, Board board) {
+        return isPlayable(card, player, enemy, board, List.of(enemy));
+    }
+
+    // Group-aware overload: damage still has one explicit target, while every
+    // living body blocks a Diamond dash line.
+    static boolean isPlayable(Card card, Player player, Enemy enemy, Board board,
+                              List<Enemy> enemies) {
         switch (card.getSuit()) {
             case SPADES:
                 return isOrthogonallyAdjacent(player, enemy);
@@ -139,10 +146,8 @@ class CardEffects {
             case HEARTS:
                 return player.getHealth() < player.getMaxHealth();
             case DIAMONDS:
-                // Adjacent = shove; distant = dash, playable when at least
-                // one legal landing exists (Dec 14 v2: chosen tile).
                 return isOrthogonallyAdjacent(player, enemy)
-                        || !dashLandings(player, enemy, board).isEmpty();
+                        || !dashLandings(player, enemy, board, enemies).isEmpty();
             default:
                 return false;
         }
@@ -212,10 +217,15 @@ class CardEffects {
      * enemy, board, and deck.
      */
     public static void play(Card card, Player player, Enemy enemy, Board board, Deck deck) {
+        play(card, player, enemy, board, deck, List.of(enemy));
+    }
+
+    static void play(Card card, Player player, Enemy enemy, Board board, Deck deck,
+                     List<Enemy> enemies) {
         if (player.getActionPoints() <= 0) {
             throw new IllegalStateException("Cannot play a card with 0 action points");
         }
-        if (!isPlayable(card, player, enemy, board)) {
+        if (!isPlayable(card, player, enemy, board, enemies)) {
             throw new IllegalStateException(
                     "Card is not playable in the current situation: " + card);
         }
@@ -243,9 +253,9 @@ class CardEffects {
                 break;
             case DIAMONDS:
                 if (isOrthogonallyAdjacent(player, enemy)) {
-                    applyShove(card, player, enemy, board);
+                    applyShove(card, player, enemy, board, enemies);
                 } else {
-                    applyDash(player, enemy, board);
+                    applyDash(player, enemy, board, enemies);
                 }
                 break;
             default:
@@ -261,11 +271,16 @@ class CardEffects {
      * unplayable card) spends no AP and discards nothing.
      */
     public static void playFromHand(Player player, Enemy enemy, Board board, Deck deck, int index) {
+        playFromHand(player, enemy, board, deck, index, List.of(enemy));
+    }
+
+    static void playFromHand(Player player, Enemy enemy, Board board, Deck deck, int index,
+                             List<Enemy> enemies) {
         List<Card> hand = player.getHand();
         if (index < 0 || index >= hand.size()) {
             throw new IllegalStateException("Hand index out of range: " + index);
         }
-        play(hand.get(index), player, enemy, board, deck);
+        play(hand.get(index), player, enemy, board, deck, enemies);
     }
 
     /*
@@ -274,7 +289,8 @@ class CardEffects {
      * the tier damage; if it actually moved onto a spike tile it also takes the
      * spike damage.
      */
-    private static void applyShove(Card card, Player player, Enemy enemy, Board board) {
+    private static void applyShove(Card card, Player player, Enemy enemy, Board board,
+                                   List<Enemy> enemies) {
         int dRow = Integer.signum(enemy.getRow() - player.getRow());
         int dCol = Integer.signum(enemy.getCol() - player.getCol());
 
@@ -286,6 +302,9 @@ class CardEffects {
         for (int i = 0; i < steps; i++) {
             int oldRow = enemy.getRow();
             int oldCol = enemy.getCol();
+            if (isLivingEnemyAt(enemies, oldRow + dRow, oldCol + dCol)) {
+                break;
+            }
             enemy.pushed(board, dRow, dCol);
             if (enemy.getRow() == oldRow && enemy.getCol() == oldCol) {
                 break;
@@ -304,15 +323,33 @@ class CardEffects {
         enemy.takeDamage(damage);
     }
 
+    // Pure preview of the same occupancy rules used by a player shove.
+    static int[] shoveLanding(Player player, Enemy enemy, Board board, List<Enemy> enemies) {
+        int dRow = Integer.signum(enemy.getRow() - player.getRow());
+        int dCol = Integer.signum(enemy.getCol() - player.getCol());
+        int row = enemy.getRow();
+        int col = enemy.getCol();
+        for (int i = 0; i < 1 + player.getShoveBonus(); i++) {
+            int nr = row + dRow;
+            int nc = col + dCol;
+            if (!board.isWalkable(nr, nc) || isLivingEnemyAt(enemies, nr, nc)) {
+                break;
+            }
+            row = nr;
+            col = nc;
+        }
+        return new int[] {row, col};
+    }
+
     /*
      * Diamond dash: up to 2 tiles toward the enemy (larger-gap axis first,
      * row wins ties, the enemy's tile is never entered), collecting coins and
      * taking spike damage per step. Movement only - no damage.
      */
-    private static void applyDash(Player player, Enemy enemy, Board board) {
+    private static void applyDash(Player player, Enemy enemy, Board board, List<Enemy> enemies) {
         // Keyboard fallback: the legal exactly-2 landing that ends nearest the
         // enemy (first in up/down/left/right scan order wins ties).
-        List<int[]> landings = dashLandings(player, enemy, board);
+        List<int[]> landings = dashLandings(player, enemy, board, enemies);
         if (landings.isEmpty()) {
             return;
         }
@@ -328,8 +365,8 @@ class CardEffects {
         while (player.getRow() != best[0] || player.getCol() != best[1]) {
             int beforeRow = player.getRow();
             int beforeCol = player.getCol();
-            player.dashStep(board, Integer.signum(best[0] - beforeRow),
-                    Integer.signum(best[1] - beforeCol), enemy);
+            player.dashStepGroup(board, Integer.signum(best[0] - beforeRow),
+                    Integer.signum(best[1] - beforeCol), enemies);
             if (player.getRow() == beforeRow && player.getCol() == beforeCol) {
                 return; // should not happen on a validated line; stop safely
             }
@@ -343,30 +380,39 @@ class CardEffects {
      * legal landing for the zone highlight and click validation.
      */
     public static List<int[]> dashLandings(Player player, Enemy enemy, Board board) {
-        // Exactly 2 tiles per direction (Dec 14, Edward: simpler and distinct
-        // from walking - a 1-tile dash is a dominated choice anyway). Both
-        // tiles must be walkable, and the enemy's tile ends the line (no
-        // dashing onto or through it). Scan order up/down/left/right is the
-        // deterministic tie order the auto-dash fallback relies on.
+        return dashLandings(player, enemy, board, List.of(enemy));
+    }
+
+    static List<int[]> dashLandings(Player player, Enemy enemy, Board board,
+                                    List<Enemy> enemies) {
+        // Exactly 2 tiles per direction. Every living body ends a line; dead
+        // enemies never block. The explicit target still determines keyboard
+        // auto-dash distance, but does not own the only blocked tile.
         List<int[]> landings = new ArrayList<>();
         int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-        // A dead enemy ends no line and blocks no tile (Dec 14 corpse fix).
-        int er = enemy.isAlive() ? enemy.getRow() : -1;
-        int ec = enemy.isAlive() ? enemy.getCol() : -1;
         for (int[] d : dirs) {
             int r1 = player.getRow() + d[0];
             int c1 = player.getCol() + d[1];
-            if ((r1 == er && c1 == ec) || !board.isWalkable(r1, c1)) {
+            if (isLivingEnemyAt(enemies, r1, c1) || !board.isWalkable(r1, c1)) {
                 continue;
             }
             int r2 = player.getRow() + 2 * d[0];
             int c2 = player.getCol() + 2 * d[1];
-            if ((r2 == er && c2 == ec) || !board.isWalkable(r2, c2)) {
+            if (isLivingEnemyAt(enemies, r2, c2) || !board.isWalkable(r2, c2)) {
                 continue;
             }
             landings.add(new int[] {r2, c2});
         }
         return landings;
+    }
+
+    private static boolean isLivingEnemyAt(List<Enemy> enemies, int row, int col) {
+        for (Enemy enemy : enemies) {
+            if (enemy != null && enemy.isAlive() && enemy.getRow() == row && enemy.getCol() == col) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /*
@@ -378,6 +424,11 @@ class CardEffects {
      */
     public static void playDash(Card card, Player player, Enemy enemy, Board board,
                                 Deck deck, int targetRow, int targetCol) {
+        playDash(card, player, enemy, board, deck, targetRow, targetCol, List.of(enemy));
+    }
+
+    static void playDash(Card card, Player player, Enemy enemy, Board board,
+                         Deck deck, int targetRow, int targetCol, List<Enemy> enemies) {
         if (card.getSuit() != Card.Suit.DIAMONDS) {
             throw new IllegalStateException("Not a diamond: " + card);
         }
@@ -385,7 +436,7 @@ class CardEffects {
             throw new IllegalStateException("No action points left");
         }
         boolean legal = false;
-        for (int[] landing : dashLandings(player, enemy, board)) {
+        for (int[] landing : dashLandings(player, enemy, board, enemies)) {
             if (landing[0] == targetRow && landing[1] == targetCol) {
                 legal = true;
                 break;
@@ -403,7 +454,7 @@ class CardEffects {
             int dCol = Integer.signum(targetCol - player.getCol());
             int beforeRow = player.getRow();
             int beforeCol = player.getCol();
-            player.dashStep(board, dRow, dCol, enemy);
+            player.dashStepGroup(board, dRow, dCol, enemies);
             if (player.getRow() == beforeRow && player.getCol() == beforeCol) {
                 return; // should not happen on a validated line; stop safely
             }
@@ -423,6 +474,14 @@ class CardEffects {
      * not reimplement it.
      */
     public static void playAgainstPlayer(Card card, Enemy enemy, Player player, Board board) {
+        playAgainstPlayer(card, enemy, player, board, List.of());
+    }
+
+    // HouseAI overload: all living bodies block the player's shove landing.
+    // The solo public path delegates with an empty list, preserving Dealer and
+    // legacy Bouncer/Slinger behavior exactly.
+    static void playAgainstPlayer(Card card, Enemy enemy, Player player, Board board,
+                                  List<Enemy> enemies) {
         switch (card.getSuit()) {
             case SPADES:
                 int spadeDamage = meleeDamage(card);
@@ -443,7 +502,7 @@ class CardEffects {
                 int dColP = Integer.signum(player.getCol() - enemy.getCol());
                 int pbr = player.getRow();
                 int pbc = player.getCol();
-                player.push(board, dRowP, dColP);
+                player.push(board, dRowP, dColP, enemies);
                 boolean playerMoved = player.getRow() != pbr || player.getCol() != pbc;
                 int shoveDamage = shoveTier(card.getRank());
                 if (!playerMoved) {

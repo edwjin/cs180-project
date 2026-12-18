@@ -109,6 +109,12 @@ class Enemy {
     // so the card-play beats can discard back into it without re-passing it.
     private Deck deck;
 
+    // Non-Dealer group context, installed by HouseAI. Null preserves the
+    // original solo behavior. Living housemates block movement and shove
+    // landings, and HouseAI mirrors the shared AP into this field only while
+    // reusing the existing granular movement/signature methods.
+    private List<Enemy> houseEnemies;
+
     // Per-turn flags for the Dealer card policy; both reset by beginCardTurn.
     private boolean meleeUsed;
     private boolean cycledThisTurn;
@@ -202,6 +208,28 @@ class Enemy {
     // takeTurn at the start of each enemy turn.
     public void refreshActionPoints() {
         this.actionPoints = MAX_ACTION_POINTS;
+    }
+
+    // HouseAI resource/occupancy seams. Package-private: solo callers and the
+    // Dealer never need them, and no hand contents become publicly visible.
+    void setHouseActionPoints(int points) {
+        this.actionPoints = points;
+    }
+
+    void setHouseEnemies(List<Enemy> enemies) {
+        this.houseEnemies = enemies;
+    }
+
+    private boolean isHousemateAt(int r, int c) {
+        if (houseEnemies == null) {
+            return false;
+        }
+        for (Enemy other : houseEnemies) {
+            if (other != this && other.isAlive() && other.row == r && other.col == c) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /*
@@ -321,7 +349,7 @@ class Enemy {
         setFacingFromDelta(dRow, dCol);
         int newRow = row + dRow;
         int newCol = col + dCol;
-        if (board.isWalkable(newRow, newCol)) {
+        if (board.isWalkable(newRow, newCol) && !isHousemateAt(newRow, newCol)) {
             this.row = newRow;
             this.col = newCol;
         }
@@ -339,7 +367,7 @@ class Enemy {
     void pushed(Board board, int dRow, int dCol) {
         int newRow = row + dRow;
         int newCol = col + dCol;
-        if (board.isWalkable(newRow, newCol)) {
+        if (board.isWalkable(newRow, newCol) && !isHousemateAt(newRow, newCol)) {
             this.row = newRow;
             this.col = newCol;
         }
@@ -643,12 +671,12 @@ class Enemy {
      * blocks the push; the player stays put). Gates the Bouncer's spike-only
      * diamond.
      */
-    private int[] shoveLandingTile(Board board, Player player) {
+    int[] shoveLandingTile(Board board, Player player) {
         int dr = Integer.signum(player.getRow() - this.row);
         int dc = Integer.signum(player.getCol() - this.col);
         int nr = player.getRow() + dr;
         int nc = player.getCol() + dc;
-        if (board.isWalkable(nr, nc)) {
+        if (board.isWalkable(nr, nc) && !isHousemateAt(nr, nc)) {
             return new int[] {nr, nc};
         }
         return new int[] {player.getRow(), player.getCol()};
@@ -852,7 +880,7 @@ class Enemy {
         if (tile == Board.TileType.TABLE || tile == Board.TileType.SPIKE) {
             return false;
         }
-        if (r == playerRow && c == playerCol) {
+        if ((r == playerRow && c == playerCol) || isHousemateAt(r, c)) {
             return false;
         }
         return Math.abs(playerRow - r) + Math.abs(playerCol - c) != 1;
@@ -864,7 +892,10 @@ class Enemy {
      * path is needed here). Returns false without spending AP when out of AP.
      */
     boolean doRepositionStep(Board board, Player player, int[] step) {
-        if (actionPoints < 1) {
+        // Round-robin House actions can shove the player between planning and
+        // execution, so revalidate against CURRENT geometry, not just bodies.
+        if (actionPoints < 1 || !repositionStepLegal(
+                board, step[0], step[1], player.getRow(), player.getCol())) {
             return false;
         }
         setFacingFromDelta(step[0] - this.row, step[1] - this.col);
@@ -905,7 +936,7 @@ class Enemy {
             if (nr < 0 || nr >= Board.SIZE || nc < 0 || nc >= Board.SIZE) {
                 continue;
             }
-            if (board.getTile(nr, nc) == Board.TileType.TABLE) {
+            if (board.getTile(nr, nc) == Board.TileType.TABLE || isHousemateAt(nr, nc)) {
                 continue;
             }
             if (nr == player.getRow() && nc == player.getCol()) {
@@ -1316,11 +1347,11 @@ class Enemy {
                    || board.getTile(r, c) == Board.TileType.TABLE) {
                break;
            }
-           // The player's tile is impassable, like a table: never entered,
-           // no impact damage.
-           if (r == playerRow && c == playerCol) {
-               break;
-           }
+            // The player's tile and living housemates are impassable: never
+            // entered, no impact damage. Solo enemies have no house context.
+            if ((r == playerRow && c == playerCol) || isHousemateAt(r, c)) {
+                break;
+            }
            path.add(new int[] {r, c});
            // No adjacency stop: the charge always attempts both tiles unless
            // halted by a table, the board edge, or the player's tile.
@@ -1339,7 +1370,8 @@ class Enemy {
             return false;
         }
         Board.TileType tile = board.getTile(r, c);
-        return tile != Board.TileType.TABLE && tile != Board.TileType.SPIKE;
+        return tile != Board.TileType.TABLE && tile != Board.TileType.SPIKE
+                && !isHousemateAt(r, c);
     }
 
     /*

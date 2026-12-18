@@ -450,16 +450,18 @@ class Player {
      * the player can never walk onto the enemy's tile.
      */
     public void move(Board board, int dRow, int dCol, Enemy enemy) {
+        moveGroup(board, dRow, dCol, enemy == null ? List.of() : List.of(enemy));
+    }
+
+    // Group-aware movement: every living body blocks; corpses never do.
+    void moveGroup(Board board, int dRow, int dCol, List<Enemy> enemies) {
         setFacingFromDelta(dRow, dCol);
         if (actionPoints <= 0) {
             return;
         }
         int newRow = row + dRow;
         int newCol = col + dCol;
-        // A dead enemy is not drawn and does not block its tile (Dec 14:
-        // the champion's corpse walled off the stairs corridor - playtest).
-        if (enemy != null && enemy.isAlive()
-                && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+        if (isOccupied(enemies, newRow, newCol)) {
             return;
         }
         if (board.isWalkable(newRow, newCol)) {
@@ -478,11 +480,14 @@ class Player {
      * spikes. Package-private: GamePanel calls it when the clear is handled.
      */
     void moveFree(Board board, int dRow, int dCol, Enemy enemy) {
+        moveFreeGroup(board, dRow, dCol, enemy == null ? List.of() : List.of(enemy));
+    }
+
+    void moveFreeGroup(Board board, int dRow, int dCol, List<Enemy> enemies) {
         setFacingFromDelta(dRow, dCol);
         int newRow = row + dRow;
         int newCol = col + dCol;
-        if (enemy != null && enemy.isAlive()
-                && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+        if (isOccupied(enemies, newRow, newCol)) {
             return;
         }
         if (board.isWalkable(newRow, newCol)) {
@@ -504,11 +509,14 @@ class Player {
      * the CardEffects diamond path uses it.
      */
     void dashStep(Board board, int dRow, int dCol, Enemy enemy) {
+        dashStepGroup(board, dRow, dCol, enemy == null ? List.of() : List.of(enemy));
+    }
+
+    void dashStepGroup(Board board, int dRow, int dCol, List<Enemy> enemies) {
         setFacingFromDelta(dRow, dCol);
         int newRow = row + dRow;
         int newCol = col + dCol;
-        if (enemy != null && enemy.isAlive()
-                && newRow == enemy.getRow() && newCol == enemy.getCol()) {
+        if (isOccupied(enemies, newRow, newCol)) {
             return;
         }
         if (board.isWalkable(newRow, newCol)) {
@@ -516,6 +524,15 @@ class Player {
             this.col = newCol;
             applyEnteredTileEffects(board, newRow, newCol);
         }
+    }
+
+    private static boolean isOccupied(List<Enemy> enemies, int r, int c) {
+        for (Enemy enemy : enemies) {
+            if (enemy != null && enemy.isAlive() && enemy.getRow() == r && enemy.getCol() == c) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /*
@@ -537,8 +554,20 @@ class Player {
      * voluntary steps. Package-private: only the enemy AI's card-play path uses it.
      */
     void push(Board board, int dRow, int dCol) {
+        push(board, dRow, dCol, List.of());
+    }
+
+    // Group-aware shove path: a living enemy body is as solid as a table.
+    // The original overload remains unchanged for solo enemies and the Dealer.
+    void push(Board board, int dRow, int dCol, List<Enemy> enemies) {
         int newRow = row + dRow;
         int newCol = col + dCol;
+        for (Enemy enemy : enemies) {
+            if (enemy != null && enemy.isAlive()
+                    && enemy.getRow() == newRow && enemy.getCol() == newCol) {
+                return;
+            }
+        }
         if (board.isWalkable(newRow, newCol)) {
             this.row = newRow;
             this.col = newCol;

@@ -37,6 +37,27 @@ class StagePlan {
     public static final int ENEMY_SPAWN_ROW = 1;
     public static final int ENEMY_SPAWN_COL = 3;
 
+    /*
+     * One body in a floor encounter. The catalog still returns one body per
+     * floor until the group-balance pass is approved; this additive shape lets
+     * GamePanel support a House without rewriting stage construction again.
+     */
+    static final class EnemySpec {
+        final Enemy.EnemyType type;
+        final int row;
+        final int col;
+        final int hpBonus;
+        final int attackBonus;
+
+        EnemySpec(Enemy.EnemyType type, int row, int col, int hpBonus, int attackBonus) {
+            this.type = type;
+            this.row = row;
+            this.col = col;
+            this.hpBonus = hpBonus;
+            this.attackBonus = attackBonus;
+        }
+    }
+
     // The stairs always open on the top row when the layout allows it.
     private static final int STAIRS_ROW = 0;
     private static final int STAIRS_COL = 3;
@@ -140,6 +161,17 @@ class StagePlan {
             default:
                 return Enemy.EnemyType.DEALER;
         }
+    }
+
+    /*
+     * Bodies guarding a floor. Currently a compatibility catalog of the same
+     * singleton champions as enemyTypeFor/statBonusFor; Dealer floors always
+     * stay solo. Multi-enemy compositions are a separate balance decision.
+     */
+    static List<EnemySpec> enemiesFor(int floor) {
+        int[] bonus = statBonusFor(floor);
+        return List.of(new EnemySpec(enemyTypeFor(floor),
+                ENEMY_SPAWN_ROW, ENEMY_SPAWN_COL, bonus[0], bonus[1]));
     }
 
     /*

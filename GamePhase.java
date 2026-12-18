@@ -1,3 +1,5 @@
+import java.util.List;
+
 /**
  * GamePhase class
  * A tiny class that determines the state of the game via a static evaluate
@@ -21,6 +23,25 @@ class GamePhase {
      */
     public static Phase evaluate(Player player, Enemy enemy) {
         if (!enemy.isAlive()) {
+            return Phase.WON;
+        }
+        if (player.getHealth() <= 0) {
+            return Phase.LOST;
+        }
+        return Phase.PLAYING;
+    }
+
+    // Group overload: one kill never clears a table; every body must be down.
+    // As in the singleton API, a simultaneous House/player wipe is a win.
+    public static Phase evaluate(Player player, List<Enemy> enemies) {
+        boolean allDead = true;
+        for (Enemy enemy : enemies) {
+            if (enemy.isAlive()) {
+                allDead = false;
+                break;
+            }
+        }
+        if (allDead) {
             return Phase.WON;
         }
         if (player.getHealth() <= 0) {
